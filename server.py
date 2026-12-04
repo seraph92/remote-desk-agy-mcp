@@ -1,8 +1,8 @@
 """Screen Share MCP App server for Antigravity.
 
-Captures the local Linux (X11) display via mss, deduplicates unchanged frames,
-compresses changed frames as WebP for minimal bandwidth, and injects mouse/keyboard
-events via Xlib XTEST.
+Captures the local display via mss, deduplicates unchanged frames, compresses
+changed frames as WebP for minimal bandwidth, and injects mouse/keyboard events
+across Linux (X11 XTEST), Windows (user32 SendInput), and macOS (Quartz CGEvent).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import base64
 import hashlib
 import io
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -20,8 +21,6 @@ import mss
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
 from PIL import Image
-from Xlib import X, XK, display as xdisplay
-from Xlib.ext import xtest
 
 APP_URI = "ui://screen-share/app.html"
 LATEST_FRAME_URI = "screen://screen-share/latest.jpg"
@@ -41,14 +40,19 @@ MODEL_ONLY_META: dict[str, Any] = {"ui": {"visibility": ["model"]}}
 
 mcp = MCPServer("screen-share")
 
-_x_lock = threading.Lock()
-_x_disp: xdisplay.Display | None = None
+_input_lock = threading.Lock()
+_x_disp: Any = None
 
 _latest_jpeg_bytes: bytes | None = None
 _latest_raw_bgra: bytes | None = None
 _latest_raw_size: tuple[int, int] | None = None
 
-_KEY_MAP: dict[str, str] = {
+
+# ---------------------------------------------------------------------------
+# OS-specific input injection backends
+# ---------------------------------------------------------------------------
+
+_X11_KEY_MAP: dict[str, str] = {
     "Enter": "Return",
     "Backspace": "BackSpace",
     "Tab": "Tab",
@@ -103,18 +107,297 @@ _KEY_MAP: dict[str, str] = {
     ">": "greater",
     "?": "question",
 }
-
 for _f in range(1, 13):
-    _KEY_MAP[f"F{_f}"] = f"F{_f}"
+    _X11_KEY_MAP[f"F{_f}"] = f"F{_f}"
+
+_WIN_VK_MAP: dict[str, int] = {
+    "Backspace": 0x08,
+    "Tab": 0x09,
+    "Enter": 0x0D,
+    "Shift": 0x10,
+    "Control": 0x11,
+    "Alt": 0x12,
+    "CapsLock": 0x14,
+    "Escape": 0x1B,
+    " ": 0x20,
+    "PageUp": 0x21,
+    "PageDown": 0x22,
+    "End": 0x23,
+    "Home": 0x24,
+    "ArrowLeft": 0x25,
+    "ArrowUp": 0x26,
+    "ArrowRight": 0x27,
+    "ArrowDown": 0x28,
+    "Insert": 0x2D,
+    "Delete": 0x2E,
+    "Meta": 0x5B,
+    "ContextMenu": 0x5D,
+}
+for _f in range(1, 13):
+    _WIN_VK_MAP[f"F{_f}"] = 0x6F + _f
+
+_MAC_KEYCODE_MAP: dict[str, int] = {
+    "Enter": 36,
+    "Tab": 48,
+    " ": 49,
+    "Backspace": 51,
+    "Escape": 53,
+    "Meta": 55,
+    "Shift": 56,
+    "CapsLock": 57,
+    "Alt": 58,
+    "Control": 59,
+    "ArrowLeft": 123,
+    "ArrowRight": 124,
+    "ArrowDown": 125,
+    "ArrowUp": 126,
+    "Home": 115,
+    "End": 119,
+    "PageUp": 116,
+    "PageDown": 121,
+    "Delete": 117,
+    "F1": 122,
+    "F2": 120,
+    "F3": 99,
+    "F4": 118,
+    "F5": 96,
+    "F6": 97,
+    "F7": 98,
+    "F8": 100,
+    "F9": 101,
+    "F10": 109,
+    "F11": 103,
+    "F12": 111,
+}
 
 
-def _get_display() -> xdisplay.Display:
-    """Return a cached X11 Display connection."""
+def _x11_display() -> Any:
     global _x_disp
     if _x_disp is None:
+        from Xlib import display as xdisplay
+
         _x_disp = xdisplay.Display()
     return _x_disp
 
+
+def _x11_mouse(action: str, abs_x: int, abs_y: int, button: str, delta_y: int) -> None:
+    from Xlib import X
+    from Xlib.ext import xtest
+
+    btn = {"left": 1, "middle": 2, "right": 3}.get(button, 1)
+    d = _x11_display()
+    xtest.fake_input(d, X.MotionNotify, x=abs_x, y=abs_y)
+    if action == "down":
+        xtest.fake_input(d, X.ButtonPress, btn)
+    elif action == "up":
+        xtest.fake_input(d, X.ButtonRelease, btn)
+    elif action == "click":
+        xtest.fake_input(d, X.ButtonPress, btn)
+        xtest.fake_input(d, X.ButtonRelease, btn)
+    elif action == "dblclick":
+        for _ in range(2):
+            xtest.fake_input(d, X.ButtonPress, btn)
+            xtest.fake_input(d, X.ButtonRelease, btn)
+    elif action == "wheel":
+        scroll_btn = 4 if delta_y < 0 else 5
+        steps = max(1, min(5, abs(int(delta_y)) // 100 or 1))
+        for _ in range(steps):
+            xtest.fake_input(d, X.ButtonPress, scroll_btn)
+            xtest.fake_input(d, X.ButtonRelease, scroll_btn)
+    d.sync()
+
+
+def _x11_key(key: str, action: str) -> bool:
+    from Xlib import X, XK
+    from Xlib.ext import xtest
+
+    mapped = _X11_KEY_MAP.get(key)
+    sym = XK.string_to_keysym(mapped) if mapped else 0
+    if sym == 0 and len(key) == 1:
+        sym = XK.string_to_keysym(key) or ord(key)
+    if sym == 0:
+        sym = XK.string_to_keysym(key)
+    if sym == 0:
+        return False
+
+    d = _x11_display()
+    keycode = d.keysym_to_keycode(sym)
+    if keycode == 0:
+        return False
+
+    need_shift = False
+    if len(key) == 1 and key not in ("Control", "Shift", "Alt", "Meta"):
+        pairs = d.keysym_to_keycodes(sym)
+        if pairs and all((idx & 1) == 1 for _, idx in pairs):
+            need_shift = True
+
+    shift_kc = d.keysym_to_keycode(XK.XK_Shift_L) if need_shift else 0
+    if action == "down":
+        if shift_kc:
+            xtest.fake_input(d, X.KeyPress, shift_kc)
+        xtest.fake_input(d, X.KeyPress, keycode)
+    elif action == "up":
+        xtest.fake_input(d, X.KeyRelease, keycode)
+        if shift_kc:
+            xtest.fake_input(d, X.KeyRelease, shift_kc)
+    else:
+        if shift_kc:
+            xtest.fake_input(d, X.KeyPress, shift_kc)
+        xtest.fake_input(d, X.KeyPress, keycode)
+        xtest.fake_input(d, X.KeyRelease, keycode)
+        if shift_kc:
+            xtest.fake_input(d, X.KeyRelease, shift_kc)
+    d.sync()
+    return True
+
+
+def _win_mouse(action: str, abs_x: int, abs_y: int, button: str, delta_y: int) -> None:
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.SetCursorPos(abs_x, abs_y)
+
+    flags_down = {"left": 0x0002, "right": 0x0008, "middle": 0x0020}.get(button, 0x0002)
+    flags_up = {"left": 0x0004, "right": 0x0010, "middle": 0x0040}.get(button, 0x0004)
+
+    if action == "down":
+        user32.mouse_event(flags_down, 0, 0, 0, 0)
+    elif action == "up":
+        user32.mouse_event(flags_up, 0, 0, 0, 0)
+    elif action == "click":
+        user32.mouse_event(flags_down, 0, 0, 0, 0)
+        user32.mouse_event(flags_up, 0, 0, 0, 0)
+    elif action == "dblclick":
+        for _ in range(2):
+            user32.mouse_event(flags_down, 0, 0, 0, 0)
+            user32.mouse_event(flags_up, 0, 0, 0, 0)
+    elif action == "wheel":
+        wheel_delta = 120 if delta_y < 0 else -120
+        user32.mouse_event(0x0800, 0, 0, wheel_delta, 0)
+
+
+def _win_key(key: str, action: str) -> bool:
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    vk = _WIN_VK_MAP.get(key)
+    if vk is not None:
+        if action in ("down", "press"):
+            user32.keybd_event(vk, 0, 0, 0)
+        if action in ("up", "press"):
+            user32.keybd_event(vk, 0, 0x0002, 0)
+        return True
+
+    if len(key) == 1:
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", ctypes.c_ushort),
+                ("wScan", ctypes.c_ushort),
+                ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        class INPUT_I(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT)]
+
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", ctypes.c_ulong), ("ii", INPUT_I)]
+
+        def send_unicode(is_up: bool) -> None:
+            flags = 0x0004 | (0x0002 if is_up else 0)
+            inp = INPUT(
+                type=1,
+                ii=INPUT_I(ki=KEYBDINPUT(wVk=0, wScan=ord(key), dwFlags=flags, time=0, dwExtraInfo=0)),
+            )
+            user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+
+        if action in ("down", "press"):
+            send_unicode(False)
+        if action in ("up", "press"):
+            send_unicode(True)
+        return True
+
+    return False
+
+
+def _mac_mouse(action: str, abs_x: int, abs_y: int, button: str, delta_y: int) -> None:
+    import Quartz
+
+    pt = (float(abs_x), float(abs_y))
+    if button == "right":
+        down_ev, up_ev, cg_btn = (
+            Quartz.kCGEventRightMouseDown,
+            Quartz.kCGEventRightMouseUp,
+            Quartz.kCGMouseButtonRight,
+        )
+    elif button == "middle":
+        down_ev, up_ev, cg_btn = (
+            Quartz.kCGEventOtherMouseDown,
+            Quartz.kCGEventOtherMouseUp,
+            Quartz.kCGMouseButtonCenter,
+        )
+    else:
+        down_ev, up_ev, cg_btn = (
+            Quartz.kCGEventLeftMouseDown,
+            Quartz.kCGEventLeftMouseUp,
+            Quartz.kCGMouseButtonLeft,
+        )
+
+    def post(ev_type: int) -> None:
+        ev = Quartz.CGEventCreateMouseEvent(None, ev_type, pt, cg_btn)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+    if action == "move":
+        post(Quartz.kCGEventMouseMoved)
+    elif action == "down":
+        post(down_ev)
+    elif action == "up":
+        post(up_ev)
+    elif action == "click":
+        post(down_ev)
+        post(up_ev)
+    elif action == "dblclick":
+        for click_state in (1, 2):
+            for ev_type in (down_ev, up_ev):
+                ev = Quartz.CGEventCreateMouseEvent(None, ev_type, pt, cg_btn)
+                Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, click_state)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+    elif action == "wheel":
+        lines = 3 if delta_y < 0 else -3
+        ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitLine, 1, lines)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+
+def _mac_key(key: str, action: str) -> bool:
+    import Quartz
+
+    kc = _MAC_KEYCODE_MAP.get(key)
+    if kc is not None:
+        if action in ("down", "press"):
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateKeyboardEvent(None, kc, True))
+        if action in ("up", "press"):
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateKeyboardEvent(None, kc, False))
+        return True
+
+    if len(key) == 1:
+        def post_unicode(is_down: bool) -> None:
+            ev = Quartz.CGEventCreateKeyboardEvent(None, 0, is_down)
+            Quartz.CGEventKeyboardSetUnicodeString(ev, len(key), key)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+        if action in ("down", "press"):
+            post_unicode(True)
+        if action in ("up", "press"):
+            post_unicode(False)
+        return True
+
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Screen capture helpers
+# ---------------------------------------------------------------------------
 
 def _get_monitors() -> list[dict[str, Any]]:
     """Return available monitors (1-based index for individual displays, 0 for all)."""
@@ -201,20 +484,9 @@ def _grab_frame(
     }
 
 
-def _resolve_keysym(key: str) -> int:
-    """Resolve a browser KeyboardEvent.key string to an X11 keysym."""
-    mapped = _KEY_MAP.get(key)
-    if mapped:
-        sym = XK.string_to_keysym(mapped)
-        if sym != 0:
-            return sym
-    if len(key) == 1:
-        sym = XK.string_to_keysym(key)
-        if sym != 0:
-            return sym
-        return ord(key)
-    return XK.string_to_keysym(key)
-
+# ---------------------------------------------------------------------------
+# MCP Resources & Tools
+# ---------------------------------------------------------------------------
 
 @mcp.resource(
     APP_URI,
@@ -371,7 +643,7 @@ def capture_frame(
 @mcp.tool(
     name="send_mouse",
     title="Send Mouse Event",
-    description="Inject a mouse move, click, button press/release, or wheel event on X11.",
+    description="Inject a mouse move, click, button press/release, or wheel event.",
     meta=APP_ONLY_META,
 )
 def send_mouse(
@@ -383,36 +655,21 @@ def send_mouse(
     monitor: int = 1,
 ) -> CallToolResult:
     """Inject mouse input at monitor-relative coordinates (x, y)."""
-    btn_map = {"left": 1, "middle": 2, "right": 3}
-    btn = btn_map.get(button, 1)
-
     try:
         monitors = _get_monitors()
         mon = monitors[monitor] if 0 <= monitor < len(monitors) else monitors[0]
         abs_x = max(mon["left"], min(mon["left"] + mon["width"] - 1, int(mon["left"] + x)))
         abs_y = max(mon["top"], min(mon["top"] + mon["height"] - 1, int(mon["top"] + y)))
 
-        with _x_lock:
-            d = _get_display()
-            xtest.fake_input(d, X.MotionNotify, x=abs_x, y=abs_y)
-            if action == "down":
-                xtest.fake_input(d, X.ButtonPress, btn)
-            elif action == "up":
-                xtest.fake_input(d, X.ButtonRelease, btn)
-            elif action == "click":
-                xtest.fake_input(d, X.ButtonPress, btn)
-                xtest.fake_input(d, X.ButtonRelease, btn)
-            elif action == "dblclick":
-                for _ in range(2):
-                    xtest.fake_input(d, X.ButtonPress, btn)
-                    xtest.fake_input(d, X.ButtonRelease, btn)
-            elif action == "wheel":
-                scroll_btn = 4 if delta_y < 0 else 5
-                steps = max(1, min(5, abs(int(delta_y)) // 100 or 1))
-                for _ in range(steps):
-                    xtest.fake_input(d, X.ButtonPress, scroll_btn)
-                    xtest.fake_input(d, X.ButtonRelease, scroll_btn)
-            d.sync()
+        with _input_lock:
+            if sys.platform.startswith("linux"):
+                _x11_mouse(action, abs_x, abs_y, button, delta_y)
+            elif sys.platform == "win32":
+                _win_mouse(action, abs_x, abs_y, button, delta_y)
+            elif sys.platform == "darwin":
+                _mac_mouse(action, abs_x, abs_y, button, delta_y)
+            else:
+                raise RuntimeError(f"Unsupported platform: {sys.platform}")
 
         return CallToolResult(
             content=[TextContent(type="text", text=f"mouse {action} ({abs_x},{abs_y})")],
@@ -428,7 +685,7 @@ def send_mouse(
 @mcp.tool(
     name="send_key",
     title="Send Keyboard Event",
-    description="Inject a keyboard press, down, or up event on X11.",
+    description="Inject a keyboard press, down, or up event.",
     meta=APP_ONLY_META,
 )
 def send_key(
@@ -437,47 +694,21 @@ def send_key(
 ) -> CallToolResult:
     """Inject keyboard input for a browser KeyboardEvent.key."""
     try:
-        sym = _resolve_keysym(key)
-        if sym == 0:
+        with _input_lock:
+            if sys.platform.startswith("linux"):
+                ok = _x11_key(key, action)
+            elif sys.platform == "win32":
+                ok = _win_key(key, action)
+            elif sys.platform == "darwin":
+                ok = _mac_key(key, action)
+            else:
+                raise RuntimeError(f"Unsupported platform: {sys.platform}")
+
+        if not ok:
             return CallToolResult(
                 content=[TextContent(type="text", text=f"Unmapped key: {key}")],
                 structuredContent={"ok": False, "unmapped": key},
             )
-
-        with _x_lock:
-            d = _get_display()
-            keycode = d.keysym_to_keycode(sym)
-            if keycode == 0:
-                return CallToolResult(
-                    content=[TextContent(type="text", text=f"No keycode for: {key}")],
-                    structuredContent={"ok": False, "unmapped": key},
-                )
-
-            # Check if Shift is required for this keysym when pressing a single char
-            need_shift = False
-            if len(key) == 1 and key not in ("Control", "Shift", "Alt", "Meta"):
-                pairs = d.keysym_to_keycodes(sym)
-                if pairs and all((idx & 1) == 1 for _, idx in pairs):
-                    need_shift = True
-
-            shift_kc = d.keysym_to_keycode(XK.XK_Shift_L) if need_shift else 0
-
-            if action == "down":
-                if shift_kc:
-                    xtest.fake_input(d, X.KeyPress, shift_kc)
-                xtest.fake_input(d, X.KeyPress, keycode)
-            elif action == "up":
-                xtest.fake_input(d, X.KeyRelease, keycode)
-                if shift_kc:
-                    xtest.fake_input(d, X.KeyRelease, shift_kc)
-            else:
-                if shift_kc:
-                    xtest.fake_input(d, X.KeyPress, shift_kc)
-                xtest.fake_input(d, X.KeyPress, keycode)
-                xtest.fake_input(d, X.KeyRelease, keycode)
-                if shift_kc:
-                    xtest.fake_input(d, X.KeyRelease, shift_kc)
-            d.sync()
 
         return CallToolResult(
             content=[TextContent(type="text", text=f"key {action} {key}")],

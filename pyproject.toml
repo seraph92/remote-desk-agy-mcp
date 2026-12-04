@@ -1,12 +1,13 @@
 [project]
 name = "antigravity-screen-share"
-version = "1.1.0"
-description = "Antigravity MCP App plugin for live Linux X11 screen sharing and remote control."
+version = "1.2.0"
+description = "Antigravity MCP App plugin for live screen sharing and remote control across Linux, Windows, and macOS."
 readme = "docs/user-manual.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.0.0",
     "mss>=10.0.0",
     "pillow>=11.0.0",
-    "python-xlib>=0.33",
+    "python-xlib>=0.33; sys_platform == 'linux'",
+    "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
 ]

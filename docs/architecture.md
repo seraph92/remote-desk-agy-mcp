@@ -88,9 +88,13 @@ Screen Share를 사용하지 않을 때 불필요한 네트워크/RPC 통신이 
 
 ## 6. 좌표 매핑 및 X11 입력 주입
 
+- **입력 주입기 (`send_mouse`, `send_key`)**: OS별로 분기된 백엔드를 사용합니다.
+  - **Linux (X11)**: `Xlib.ext.xtest.fake_input` (`python-xlib`)
+  - **Windows**: `ctypes.windll.user32` (`SetCursorPos`, `mouse_event`, `keybd_event`, `SendInput` Unicode)
+  - **macOS**: `Quartz` (`CGEventCreateMouseEvent`, `CGEventCreateScrollWheelEvent`, `CGEventCreateKeyboardEvent`)
 - UI는 `<img id="screenImg">`의 `getBoundingClientRect()`를 기준으로 포인터 위치를 원본 모니터 픽셀 좌표 `[0, origWidth - 1] × [0, origHeight - 1]`로 변환합니다.
-- 서버의 `send_mouse`는 선택된 모니터의 `(left, top)` 오프셋을 더해 절대 좌표로 환산하고 모니터 경계 내로 클램핑한 뒤, 스레드 락(`_x_lock`) 아래에서 `Xlib.ext.xtest.fake_input`을 호출합니다.
-- `send_key`는 브라우저 `KeyboardEvent.key`(방향키, 수정키, 특수기호, F1~F12, 일반 문자 등)를 X11 KeySym으로 매핑하며, Shift 조합이 필요한 단일 문자는 자동으로 `Shift_L` 누름/뗌을 감싸서 처리합니다.
+- 서버의 `send_mouse`는 선택된 모니터의 `(left, top)` 오프셋을 더해 절대 좌표로 환산하고 모니터 경계 내로 클램핑한 뒤, 스레드 락(`_input_lock`) 아래에서 OS 백엔드로 주입합니다.
+- `send_key`는 브라우저 `KeyboardEvent.key`(방향키, 수정키, 특수기호, F1~F12, 일반 문자 등)를 각 OS 키코드/유니코드 이벤트로 변환해 처리합니다.
 
 ---
 
