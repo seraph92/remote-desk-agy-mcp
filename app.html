@@ -632,8 +632,16 @@ container holding the app. Specify either width or maxWidth, and either height o
       return 'left';
     }
 
-    async function sendMouse(payload) {
-      if (!state.connected || !state.control || state.inputInFlight >= 2) return;
+    function mouseButtonFromButtons(buttons) {
+      if (buttons & 1) return 'left';
+      if (buttons & 2) return 'right';
+      if (buttons & 4) return 'middle';
+      return 'left';
+    }
+
+    async function sendMouse(payload, force = false) {
+      if (!state.connected || !state.control) return;
+      if (!force && state.inputInFlight >= 2) return;
       state.inputInFlight += 1;
       try {
         await app.callServerTool({
@@ -755,21 +763,34 @@ container holding the app. Specify either width or maxWidth, and either height o
       if (state.control) e.preventDefault();
     });
 
+    let activeButton = null;
+    let lastMouseCoords = null;
+
     viewport.addEventListener('mousedown', (e) => {
       if (!state.control) return;
       viewport.focus();
       const coords = mapEventToMonitorCoords(e);
       if (!coords) return;
       e.preventDefault();
-      sendMouse({ action: 'down', x: coords.x, y: coords.y, button: mouseButtonName(e.button) });
+      const button = mouseButtonName(e.button);
+      activeButton = button;
+      lastMouseCoords = coords;
+      sendMouse({ action: 'down', x: coords.x, y: coords.y, button }, true);
     });
 
-    viewport.addEventListener('mouseup', (e) => {
+    window.addEventListener('mouseup', (e) => {
       if (!state.control) return;
-      const coords = mapEventToMonitorCoords(e);
-      if (!coords) return;
-      e.preventDefault();
-      sendMouse({ action: 'up', x: coords.x, y: coords.y, button: mouseButtonName(e.button) })
+      const inViewport = viewport.contains(e.target);
+      if (!inViewport && !activeButton) return;
+      const coords = mapEventToMonitorCoords(e) || lastMouseCoords;
+      if (!coords) {
+        activeButton = null;
+        return;
+      }
+      if (inViewport) e.preventDefault();
+      const button = activeButton || mouseButtonName(e.button);
+      activeButton = null;
+      sendMouse({ action: 'up', x: coords.x, y: coords.y, button }, true)
         .then(() => triggerInputRefresh());
     });
 
@@ -778,7 +799,7 @@ container holding the app. Specify either width or maxWidth, and either height o
       const coords = mapEventToMonitorCoords(e);
       if (!coords) return;
       e.preventDefault();
-      sendMouse({ action: 'dblclick', x: coords.x, y: coords.y, button: 'left' })
+      sendMouse({ action: 'dblclick', x: coords.x, y: coords.y, button: 'left' }, true)
         .then(() => triggerInputRefresh());
     });
 
@@ -789,7 +810,13 @@ container holding the app. Specify either width or maxWidth, and either height o
       const coords = mapEventToMonitorCoords(e);
       if (!coords) return;
       state.lastMoveSentAt = now;
-      sendMouse({ action: 'move', x: coords.x, y: coords.y });
+      lastMouseCoords = coords;
+      sendMouse({
+        action: 'drag',
+        x: coords.x,
+        y: coords.y,
+        button: mouseButtonFromButtons(e.buttons),
+      });
     });
 
     viewport.addEventListener('wheel', (e) => {

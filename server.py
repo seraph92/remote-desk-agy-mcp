@@ -321,38 +321,56 @@ def _win_key(key: str, action: str) -> bool:
     return False
 
 
+_mac_pressed_buttons: set[str] = set()
+
+
 def _mac_mouse(action: str, abs_x: int, abs_y: int, button: str, delta_y: int) -> None:
     import Quartz
 
     pt = (float(abs_x), float(abs_y))
-    if button == "right":
-        down_ev, up_ev, cg_btn = (
-            Quartz.kCGEventRightMouseDown,
-            Quartz.kCGEventRightMouseUp,
-            Quartz.kCGMouseButtonRight,
-        )
-    elif button == "middle":
-        down_ev, up_ev, cg_btn = (
-            Quartz.kCGEventOtherMouseDown,
-            Quartz.kCGEventOtherMouseUp,
-            Quartz.kCGMouseButtonCenter,
-        )
-    else:
-        down_ev, up_ev, cg_btn = (
+
+    def event_spec(btn_name: str) -> tuple[int, int, int, int]:
+        if btn_name == "right":
+            return (
+                Quartz.kCGEventRightMouseDown,
+                Quartz.kCGEventRightMouseUp,
+                Quartz.kCGEventRightMouseDragged,
+                Quartz.kCGMouseButtonRight,
+            )
+        if btn_name == "middle":
+            return (
+                Quartz.kCGEventOtherMouseDown,
+                Quartz.kCGEventOtherMouseUp,
+                Quartz.kCGEventOtherMouseDragged,
+                Quartz.kCGMouseButtonCenter,
+            )
+        return (
             Quartz.kCGEventLeftMouseDown,
             Quartz.kCGEventLeftMouseUp,
+            Quartz.kCGEventLeftMouseDragged,
             Quartz.kCGMouseButtonLeft,
         )
 
-    def post(ev_type: int) -> None:
-        ev = Quartz.CGEventCreateMouseEvent(None, ev_type, pt, cg_btn)
+    down_ev, up_ev, drag_ev, cg_btn = event_spec(button)
+
+    def post(ev_type: int, btn_id: int = cg_btn) -> None:
+        ev = Quartz.CGEventCreateMouseEvent(None, ev_type, pt, btn_id)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
-    if action == "move":
-        post(Quartz.kCGEventMouseMoved)
+    if action == "drag":
+        post(drag_ev)
+    elif action == "move":
+        if _mac_pressed_buttons:
+            pressed_btn = "left" if "left" in _mac_pressed_buttons else next(iter(_mac_pressed_buttons))
+            _, _, active_drag_ev, active_cg_btn = event_spec(pressed_btn)
+            post(active_drag_ev, active_cg_btn)
+        else:
+            post(Quartz.kCGEventMouseMoved)
     elif action == "down":
+        _mac_pressed_buttons.add(button)
         post(down_ev)
     elif action == "up":
+        _mac_pressed_buttons.discard(button)
         post(up_ev)
     elif action == "click":
         post(down_ev)
