@@ -1,69 +1,63 @@
-# Screen Share 사용자 매뉴얼
+# User Manual
 
-**Screen Share**는 Antigravity의 오른쪽 보조 패널(`+` 메뉴)과 왼쪽 사이드바에서 현재 리눅스(X11) 데스크톱 화면을 실시간으로 확인하고, 마우스·키보드로 원격 제어할 수 있는 MCP App 플러그인입니다.
+[한국어](ko/user-manual.md)
 
----
-
-## 1. 주요 기능
-
-- **실시간 화면 공유**: 현재 X11 디스플레이(단일 모니터 또는 전체 디스플레이)를 WebP 스트림으로 표시
-- **원격 마우스·키보드 제어**: RDP처럼 클릭, 더블클릭, 우클릭, 드래그, 휠 스크롤, 키보드 입력 지원
-- **트래픽 최적화**: 화면 변화가 없을 때는 이미지 전송을 생략(`0 B`)하고, 폴링 주기를 자동으로 늦춤
-- **미사용 시 자동 중단**: 패널을 닫거나 다른 탭으로 이동하면 모든 화면 갱신 통신을 즉시 중단
-- **AI 대화 연동**: 현재 화면을 다음 채팅 메시지에 첨부(`Attach`)하거나 AI에게 바로 질문(`Ask AI`) 가능
+**Screen Share** is an Antigravity MCP App plugin that lets you view your host desktop in real time and control it with your mouse and keyboard from Antigravity's side pane (`+` menu) or left sidebar.
 
 ---
 
-## 2. 실행 방법
+## 1. Key Features
 
-1. Antigravity 오른쪽 보조 패널 상단의 **`+` 메뉴**를 클릭한 뒤 **Screen Share**를 선택합니다.
-   - 또는 왼쪽 **사이드바**의 **Screen Share** 아이콘을 클릭해 전체 화면 모드로 열 수 있습니다.
-2. 메뉴에 보이지 않거나 플러그인을 업데이트한 직후라면 에이전트 창 상단의 **`...` (Additional Options) > MCP Servers**에서 `screen-share` 서버를 새로고침하세요.
+- **Live Screen Sharing**: Streams your display (single monitor or all displays) in WebP format.
+- **Remote Mouse & Keyboard Control**: Supports left/middle/right clicks, double-click, drag, scroll wheel, and keyboard input.
+- **Traffic Optimization**: Skips image encoding and transfer (`0 B`) when the screen hasn't changed, and backs off polling when idle.
+- **Zero Idle Traffic**: Automatically stops all polling when the pane is closed or switched to another tab.
+- **AI Chat Integration**: `Attach` the current frame to your next chat message or `Ask AI` to inspect the screen.
 
 ---
 
-## 3. 화면 구성 및 툴바 안내
+## 2. Launching Screen Share
 
-| 항목 | 설명 |
+1. Click the **`+` menu** in Antigravity's right side pane and select **Screen Share** (or click **Screen Share** in the left **sidebar** for full-page view).
+2. If it doesn't appear immediately after installation or updates, open **`...` (Additional Options) > MCP Servers** and refresh `screen-share_screen-share`.
+
+---
+
+## 3. Toolbar & Controls
+
+| Control | Description |
 | --- | --- |
-| **상태 표시등** | `Live`(초록): 실시간 갱신 중 / `Paused`(회색): 일시정지 / `Hidden`(노랑): 다른 탭으로 이동해 통신 중단됨 / `Error`(빨강): 오류 발생 |
-| **지표 (`1280×695 · 65 KB · 42 ms`)** | 현재 프레임 해상도, 전송 크기, 응답 시간 표시. 화면 변화가 없으면 `idle (0 B)`로 표시됩니다. |
-| **Pause / Resume** | 실시간 화면 갱신을 수동으로 일시정지하거나 재개합니다. |
-| **Control: On / Off** | 원격 마우스·키보드 제어 활성화 여부를 전환합니다. 보기 전용으로만 쓰려면 `Off`로 설정하세요. |
-| **Snap** | 일시정지 상태에서도 강제로 최신 화면 1프레임을 즉시 캡처합니다. |
-| **디스플레이 선택** | 연결된 모니터 또는 `All Displays` 중 캡처할 화면을 선택합니다. |
-| **FPS 선택 (`0.5` ~ `6 fps`)** | 초당 최대 프레임 갱신 빈도를 조절합니다. |
-| **화질/해상도 프리셋** | `Fast (960px)`, `Balanced (1280px)`, `Sharp (1920px)`, `Full (Native)` 중 선택합니다. |
-| **Fit / 1:1** | 창 크기에 맞춰 축소 보기(`Fit`)와 원본 픽셀 크기 스크롤 보기(`1:1`)를 전환합니다. |
-| **Attach** *(보조 패널 전용)* | 현재 화면 프레임을 다음 채팅 메시지의 컨텍스트로 첨부합니다. |
-| **Ask AI** *(보조 패널 전용)* | 현재 화면을 AI 어시스턴트가 확인하고 설명하도록 바로 메시지를 보냅니다. |
+| **Status Pill** | `Live` (green): streaming / `Paused` (gray): manually paused / `Hidden` (yellow): paused because tab is hidden / `Error` (red): capture error |
+| **Metrics (`1280×720 · 42 KB · 36 ms`)** | Current resolution, payload size, and round-trip latency. Displays `idle (0 B)` when the screen is static. |
+| **Pause / Resume** | Manually pause or resume live frame polling. |
+| **Control: On / Off** | Toggle remote mouse & keyboard input. Set to `Off` for view-only mode. |
+| **Snap** | Force-capture a single fresh frame immediately, even while paused. |
+| **Display Selector** | Choose an individual monitor or `All Displays`. |
+| **FPS Selector (`0.5` – `6 fps`)** | Adjust maximum capture frame rate. |
+| **Resolution / Quality Preset** | Choose between `Fast (960px)`, `Balanced (1280px)`, `Sharp (1920px)`, and `Full (Native)`. |
+| **Fit / 1:1** | Toggle between fit-to-pane scaling (`Fit`) and native pixel scrolling (`1:1`). |
+| **Attach** *(side pane only)* | Attach the latest screen frame as context for your next chat message. |
+| **Ask AI** *(side pane only)* | Send a message asking the AI assistant to inspect the current screen. |
 
 ---
 
-## 4. 마우스·키보드 제어 사용법
+## 4. Mouse & Keyboard Control
 
-1. 툴바에서 **`Control: On`** 상태인지 확인합니다.
-2. **마우스 제어**:
-   - 화면 위에서 **좌클릭 / 우클릭 / 더블클릭**이 그대로 원격 화면에 전달됩니다.
-   - 버튼을 누른 채 이동하면 **드래그**가 동작하며, 마우스 **휠 스크롤**도 지원됩니다.
-3. **키보드 제어**:
-   - 화면 영역을 한 번 클릭해 **파란색 포커스 테두리**가 표시된 상태에서 키보드를 입력하면 원격 화면으로 전달됩니다.
-   - 채팅창이나 에디터를 클릭해 포커스가 빠져나가면 키보드 입력은 다시 로컬 Antigravity UI로 돌아옵니다.
+1. Ensure **`Control: On`** is active in the toolbar.
+2. **Mouse**: Left-click, right-click, double-click, drag, and scroll wheel events on the screen image are forwarded to the host OS.
+3. **Keyboard**: Click inside the screen viewport until a **blue focus border** appears; keystrokes are then forwarded to the remote desktop. Clicking back into the Antigravity chat or editor returns keyboard focus locally.
 
 ---
 
-## 5. 절전 및 트래픽 최적화 동작
+## 5. Idle & Bandwidth Behavior
 
-- **다른 탭으로 이동하거나 패널을 닫았을 때**: 상태가 `Hidden`으로 바뀌며 서버 호출(`capture_frame`)이 **완전히 0회**로 중단됩니다. 다시 Screen Share 탭으로 돌아오면 자동으로 재개됩니다.
-- **화면이 정지해 있을 때**: 서버가 프레임 해시를 비교해 변화가 없으면 이미지 데이터를 보내지 않고(`0 B`), 연속 정지 시 폴링 간격도 자동으로 느려집니다.
+- **Tab Switch / Pane Closed**: Transitions to `Hidden` and stops all `capture_frame` calls (**0 requests**) until you return to the Screen Share tab.
+- **Static Screen**: The server compares `blake2b` frame hashes and returns `unchanged: true` (`0 B` image data), while the client gently slows polling until activity resumes.
 
 ---
 
-## 6. 문제 해결 (Troubleshooting)
+## 6. Troubleshooting
 
-- **플러그인이 `+` 메뉴에 보이지 않는 경우**:
-  `...` > **MCP Servers**에서 `screen-share_screen-share` 서버가 활성화되어 있는지 확인하고 재시작하세요.
-- **UI 수정 사항이 바로 반영되지 않는 경우**:
-  `python build_html.py`로 `app.html`을 다시 빌드한 뒤, 열려 있던 Screen Share 탭을 닫고 다시 열면 새 UI가 로드됩니다.
-- **`Screen capture failed` 오류가 뜨는 경우**:
-  호스트의 X11 세션(`DISPLAY`)이 살아 있는지 확인하세요. 플러그인 런처(`~/.gemini/config/plugins/screen-share/bin/screen-share-server`)는 `DISPLAY`가 비어 있을 때 기본값을 사용하도록 설정되어 있습니다.
+- **Not visible in `+` menu**: Check **`...` > MCP Servers** to verify `screen-share_screen-share` is running without errors.
+- **UI changes not reflected**: Run `.venv/bin/python build_html.py` to rebuild `app.html`, then close and reopen the Screen Share tab.
+- **Linux `Screen capture failed`**: Verify `DISPLAY` is active on the host (e.g., `echo $DISPLAY` in a GUI terminal) and matches the fallback in `bin/screen-share-server`.

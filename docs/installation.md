@@ -1,26 +1,28 @@
-# Screen Share 기본 설치 가이드
+# Installation Guide
 
-Linux(X11), Windows, macOS 환경에서 저장소를 복제해 **Screen Share** MCP App 플러그인을 설치하고 실행하는 방법입니다.
+[한국어](ko/installation.md)
 
----
-
-## 1. 사전 요구 사항
-
-- **OS**: Linux (X11), Windows 10/11, macOS
-- **Python**: 3.11 이상 (`python3` / `python`)
-- **패키지 관리자**: [`uv`](https://docs.astral.sh/uv/) (권장) 또는 `pip`
-- **Antigravity** 설치 완료 상태
+Step-by-step instructions to install and run the **Screen Share** (`remote-desk-agy-mcp`) MCP App plugin on Linux (X11), Windows, and macOS.
 
 ---
 
-## 2. 저장소 복제 및 가상환경 구성
+## 1. Prerequisites
+
+- **OS**: Linux (X11), Windows 10/11, or macOS
+- **Python**: 3.11 or newer (`python3` / `python`)
+- **Package Manager**: [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`
+- **Antigravity** installed
+
+---
+
+## 2. Clone and Install Dependencies
 
 ```bash
 git clone https://github.com/seraph92/remote-desk-agy-mcp.git
 cd remote-desk-agy-mcp
 ```
 
-### Linux / macOS (`uv` 권장)
+### Linux / macOS (`uv` recommended)
 ```bash
 uv venv .venv
 uv pip install --python .venv/bin/python -e .
@@ -32,17 +34,17 @@ uv venv .venv
 uv pip install --python .venv\Scripts\python.exe -e .
 ```
 
-> `uv`가 없다면 `python -m venv .venv` 후 `.venv/bin/pip install -e .` (Windows: `.venv\Scripts\pip install -e .`)를 실행하세요.  
-> `pyproject.toml`의 환경 마커에 따라 Linux에는 `python-xlib`, macOS에는 `pyobjc-framework-Quartz`가 자동 설치되며, Windows는 내장 `ctypes`를 사용하므로 추가 패키지가 필요 없습니다.
+> If you don't use `uv`, run `python -m venv .venv` followed by `.venv/bin/pip install -e .` (Windows: `.venv\Scripts\pip install -e .`).  
+> Platform markers in `pyproject.toml` automatically install `python-xlib` on Linux and `pyobjc-framework-Quartz` on macOS. Windows uses the built-in `ctypes` module with no extra input packages.
 
 ---
 
-## 3. Antigravity 플러그인 등록
+## 3. Register the Antigravity Plugin
 
-Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디렉터리를 자동으로 인식합니다.
+Antigravity automatically discovers plugins placed under `~/.gemini/config/plugins/<plugin-name>/` (Windows: `%USERPROFILE%\.gemini\config\plugins\<plugin-name>\`).
 
-### 3.1 `plugin.json` 작성 (공통)
-`~/.gemini/config/plugins/screen-share/plugin.json` (Windows: `%USERPROFILE%\.gemini\config\plugins\screen-share\plugin.json`):
+### 3.1 `plugin.json` (All Platforms)
+`~/.gemini/config/plugins/screen-share/plugin.json`:
 ```json
 {
   "name": "screen-share",
@@ -50,7 +52,7 @@ Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디�
 }
 ```
 
-### 3.2 Linux / macOS 설정
+### 3.2 Linux / macOS
 
 **`~/.gemini/config/plugins/screen-share/mcp_config.json`**:
 ```json
@@ -64,7 +66,7 @@ Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디�
 }
 ```
 
-**`~/.gemini/config/plugins/screen-share/bin/screen-share-server`** (`/path/to/remote-desk-agy-mcp`를 실제 경로로 변경):
+**`~/.gemini/config/plugins/screen-share/bin/screen-share-server`** (replace `/path/to/remote-desk-agy-mcp` with your cloned path):
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
@@ -76,14 +78,14 @@ fi
 exec /path/to/remote-desk-agy-mcp/.venv/bin/python /path/to/remote-desk-agy-mcp/server.py "$@"
 ```
 
-실행 권한 부여:
+Make it executable:
 ```bash
 chmod +x ~/.gemini/config/plugins/screen-share/bin/screen-share-server
 ```
 
-### 3.3 Windows 설정
+### 3.3 Windows
 
-Windows에서는 `bash` 없이 가상환경의 `python.exe`를 직접 실행합니다. (`C:\\path\\to\\remote-desk-agy-mcp`를 실제 경로로 변경)
+On Windows, invoke `.venv\Scripts\python.exe` directly without `bash` (replace `C:\\path\\to\\remote-desk-agy-mcp` with your cloned path):
 
 **`%USERPROFILE%\.gemini\config\plugins\screen-share\mcp_config.json`**:
 ```json
@@ -99,16 +101,16 @@ Windows에서는 `bash` 없이 가상환경의 `python.exe`를 직접 실행합�
 
 ---
 
-## 4. macOS 권한 설정 (필수)
+## 4. macOS Permissions (Required)
 
-macOS에서는 보안 정책상 Antigravity(또는 실행 터미널/Python)에 아래 두 권한을 허용해야 화면 캡처와 마우스·키보드 제어가 동작합니다.
+On macOS, grant both permissions to **Antigravity** (or the terminal/Python binary running the server), then restart Antigravity:
 
-1. **시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 기록**: Antigravity 허용
-2. **시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용(Accessibility)**: Antigravity 허용
+1. **System Settings > Privacy & Security > Screen & System Audio Recording**
+2. **System Settings > Privacy & Security > Accessibility**
 
 ---
 
-## 5. 동작 확인 및 Antigravity 적용
+## 5. Verify and Launch
 
-1. 에이전트 창 상단 **`...` (Additional Options) > MCP Servers**에서 `screen-share_screen-share` 서버를 새로고침(또는 재시작)합니다.
-2. 오른쪽 보조 패널의 **`+` 메뉴** 또는 왼쪽 **사이드바**에서 **Screen Share**를 선택해 실행합니다.
+1. In Antigravity, open **`...` (Additional Options) > MCP Servers** and refresh/restart `screen-share_screen-share`.
+2. Open **Screen Share** from the side pane **`+` menu** or the left **sidebar**.

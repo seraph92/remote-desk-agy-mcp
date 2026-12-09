@@ -1,39 +1,41 @@
-# 보안 검토 및 Public 공개 가이드
+# Security & Public Release Guide
 
-이 문서는 `remote-desk-agy-mcp`의 보안 모델, 잠재적 위험 요소, 그리고 저장소를 Public으로 전환하기 전 확인해야 할 사항을 정리합니다.
+[한국어](ko/security.md)
+
+This document outlines the security model of `remote-desk-agy-mcp`, operational best practices, and the pre-release checklist.
 
 ---
 
-## 1. 보안 아키텍처 요약
+## 1. Security Architecture
 
-### 1.1 툴 가시성(Visibility) 분리
-- **`visibility: ["app"]` (앱 UI 전용)**
+### 1.1 Tool Visibility Separation
+- **`visibility: ["app"]` (App UI Only)**
   - `send_mouse`, `send_key`, `capture_frame`, `list_monitors`
-  - 격리된 MCP App UI(`app.html`)에서만 호출 가능하며, **AI 모델(LLM)의 툴 목록에는 노출되지 않습니다.**
-  - 따라서 프롬프트 인젝션 등으로 AI 에이전트가 임의로 호스트의 마우스·키보드를 조작하는 경로가 차단됩니다.
-- **`visibility: ["model"]` (AI 모델 전용)**
+  - Callable only from the isolated MCP App UI (`app.html`); **hidden from the AI model (LLM)**.
+  - Prevents prompt injection or autonomous agent actions from controlling the host mouse or keyboard.
+- **`visibility: ["model"]` (AI Model Only)**
   - `capture_screenshot`
-  - 사용자가 화면 내용을 AI에게 물어볼 때 사용합니다. 화면에 표시된 내용이 이미지로 LLM에 전달되므로, 민감한 자격 증명(비밀번호, API 키 등)이 화면에 떠 있을 때는 사용에 주의해야 합니다.
+  - Used when the user explicitly asks the AI to inspect the screen. Because the image is sent to the LLM, avoid having passwords, tokens, or secrets visible on screen when invoking it.
 
-### 1.2 네트워크 및 CSP 격리
-- **외부 포트 미사용**: 별도 HTTP/WebSocket/VNC 포트를 열지 않고, 로컬 `stdio` MCP 파이프만 사용합니다.
-- **CSP 준수**: `app.html`은 `@modelcontextprotocol/ext-apps` SDK를 인라인 번들링하여 외부 CDN 스크립트 로드나 외부 네트워크 요청 없이 Antigravity의 기본 CSP(`default-src 'none'`) 아래에서 동작합니다.
+### 1.2 Network & CSP Isolation
+- **No External Ports**: Uses only the local `stdio` MCP pipe—no HTTP, WebSocket, or VNC ports are opened.
+- **Strict CSP**: `app.html` bundles `@modelcontextprotocol/ext-apps` inline and runs under Antigravity's default `default-src 'none'` CSP with zero external script or network requests.
 
-### 1.3 유휴 시 통신 중단
-- 탭 전환(`visibilitychange`), 창 숨김(`ResizeObserver`), 종료(`pagehide`) 시 모든 캡처 루프를 즉시 중단해 백그라운드에서 의도치 않게 화면이 계속 캡처·전송되는 것을 방지합니다.
-
----
-
-## 2. 사용 시 보안 권장 사항
-
-1. **보기 전용 모드 활용**: 실수로 원격 화면을 클릭·입력하지 않으려면 툴바의 **`Control: Off`**를 켜서 보기 전용으로 사용하세요.
-2. **OS 권한 최소화 (macOS)**: macOS에서는 *화면 기록*과 *손쉬운 사용* 권한을 허용한 앱(Antigravity)이 입력 주입을 수행할 수 있으므로, 신뢰할 수 있는 환경에서만 활성화하세요.
-3. **공용 PC 주의**: X11 환경에서는 `DISPLAY` 및 `XAUTHORITY` 접근 권한이 있는 동일 사용자 세션의 화면을 캡처·제어합니다.
+### 1.3 Idle Suspension
+- `visibilitychange`, `ResizeObserver`, and `pagehide` immediately stop all capture polling when the tab is hidden or closed, preventing unintended background screen capture.
 
 ---
 
-## 3. Public 저장소 전환 전 체크리스트
+## 2. Operational Best Practices
 
-- [x] **코드/문서 내 개인 경로·비밀번호·토큰 제거**: API 키, 토큰, 내부 IP, 개인 홈 경로(`/home/<user>/...`)가 포함되지 않았는지 확인 완료 (`docs/user-manual.md`의 로컬 경로 링크 정리 완료).
-- [x] **Git 커밋 이력(Author) 확인**: 커밋 작성자/커미터 정보를 `seraph92 <seraph92@users.noreply.github.com>`으로 통일해 로컬 호스트명 노출을 제거했습니다.
-- [x] **라이선스 파일(`LICENSE`) 추가**: 루트에 MIT 라이선스([LICENSE](../LICENSE))를 추가했습니다.
+1. **View-Only Mode**: Toggle **`Control: Off`** in the toolbar when you only need to monitor the screen without risking accidental clicks or keystrokes.
+2. **Minimize OS Permissions (macOS)**: Only grant *Screen Recording* and *Accessibility* permissions to Antigravity in trusted environments.
+3. **Shared Systems**: On X11, any process running under the same user with `DISPLAY` / `XAUTHORITY` access can capture and inject events into that X session.
+
+---
+
+## 3. Public Release Checklist
+
+- [x] **No Secrets or Personal Paths**: Verified no API keys, tokens, internal IPs, or personal home paths (`/home/<user>/...`) remain in tracked files.
+- [x] **Clean Git Commit History**: All commit authors/committers normalized to `seraph92 <seraph92@users.noreply.github.com>` with no local hostnames.
+- [x] **License Added**: MIT License ([LICENSE](../LICENSE)) added to repository root.

@@ -2,7 +2,7 @@
 name = "remote-desk-agy-mcp"
 version = "1.2.0"
 description = "Antigravity MCP App plugin for live screen sharing and remote control across Linux, Windows, and macOS."
-readme = "docs/user-manual.md"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.0.0",
