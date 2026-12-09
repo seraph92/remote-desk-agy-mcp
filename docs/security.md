@@ -1,8 +1,8 @@
-# Security & Public Release Guide
+# Security Guide
 
 [한국어](ko/security.md)
 
-This document outlines the security model of `remote-desk-agy-mcp`, operational best practices, and the pre-release checklist.
+This document outlines the security model of `remote-desk-agy-mcp` and operational best practices.
 
 ---
 
@@ -31,11 +31,3 @@ This document outlines the security model of `remote-desk-agy-mcp`, operational 
 1. **View-Only Mode**: Toggle **`Control: Off`** in the toolbar when you only need to monitor the screen without risking accidental clicks or keystrokes.
 2. **Minimize OS Permissions (macOS)**: Only grant *Screen Recording* and *Accessibility* permissions to Antigravity in trusted environments.
 3. **Shared Systems**: On X11, any process running under the same user with `DISPLAY` / `XAUTHORITY` access can capture and inject events into that X session.
-
----
-
-## 3. Public Release Checklist
-
-- [x] **No Secrets or Personal Paths**: Verified no API keys, tokens, internal IPs, or personal home paths (`/home/<user>/...`) remain in tracked files.
-- [x] **Clean Git Commit History**: All commit authors/committers normalized to `seraph92 <seraph92@users.noreply.github.com>` with no local hostnames.
-- [x] **License Added**: MIT License ([LICENSE](../LICENSE)) added to repository root.
