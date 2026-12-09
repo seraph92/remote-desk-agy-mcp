@@ -6,6 +6,12 @@
 
 ---
 
+## Demo
+
+![Screen Share Demo](docs/images/demo.png)
+
+---
+
 ## 주요 기능
 
 - **Antigravity 패널 통합**: 오른쪽 보조 패널 `+` 메뉴(`aux_pane`) 및 왼쪽 사이드바(`global`) 지원
@@ -37,6 +43,21 @@
 
 3. **실행**
    Antigravity 오른쪽 보조 패널의 **`+` 메뉴** 또는 왼쪽 **사이드바**에서 **Screen Share**를 선택합니다.
+
+---
+
+## macOS 권한 설정 안내
+
+macOS에서는 TCC(Transparency, Consent, and Control) 보안 정책 때문에 아래 두 가지 권한을 허용하지 않으면 화면이 검게(배경화면만) 나오거나 마우스·키보드 제어가 동작하지 않습니다.
+
+1. **화면 및 시스템 오디오 기록 (Screen Recording)** — `mss` 화면 캡처에 필요
+   - **시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 기록**에서 **Antigravity**(또는 실행에 사용하는 터미널/Python)를 허용합니다.
+2. **손쉬운 사용 (Accessibility)** — `Quartz`(`CGEvent`) 마우스·키보드 제어에 필요
+   - **시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용**에서 **Antigravity**(또는 실행에 사용하는 터미널/Python)를 허용합니다.
+
+> **주의사항**
+> - 권한을 켠 뒤에는 **Antigravity(및 MCP 서버)를 완전히 종료 후 재시작**해야 권한이 적용됩니다.
+> - **macOS로 Remote SSH 접속**해 사용하는 경우, 비대화형 SSH 세션에서는 macOS 권한 허용 팝업이 뜨지 않거나 TCC 권한이 제한될 수 있습니다. 반드시 macOS 로컬 GUI 세션에서 먼저 해당 앱/바이너리에 권한을 부여한 뒤 사용하세요.
 
 ---
 
