@@ -16,8 +16,8 @@ Linux(X11), Windows, macOS 환경에서 저장소를 복제해 **Screen Share** 
 ## 2. 저장소 복제 및 가상환경 구성
 
 ```bash
-git clone https://github.com/seraph92/ScreenShare.git
-cd ScreenShare
+git clone https://github.com/seraph92/remote-desk-agy-mcp.git
+cd remote-desk-agy-mcp
 ```
 
 ### Linux / macOS (`uv` 권장)
@@ -64,7 +64,7 @@ Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디�
 }
 ```
 
-**`~/.gemini/config/plugins/screen-share/bin/screen-share-server`** (`/path/to/ScreenShare`를 실제 경로로 변경):
+**`~/.gemini/config/plugins/screen-share/bin/screen-share-server`** (`/path/to/remote-desk-agy-mcp`를 실제 경로로 변경):
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
@@ -73,7 +73,7 @@ if [[ "$(uname -s)" == "Linux" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}"
   export DISPLAY=":0"
 fi
 
-exec /path/to/ScreenShare/.venv/bin/python /path/to/ScreenShare/server.py "$@"
+exec /path/to/remote-desk-agy-mcp/.venv/bin/python /path/to/remote-desk-agy-mcp/server.py "$@"
 ```
 
 실행 권한 부여:
@@ -83,15 +83,15 @@ chmod +x ~/.gemini/config/plugins/screen-share/bin/screen-share-server
 
 ### 3.3 Windows 설정
 
-Windows에서는 `bash` 없이 가상환경의 `python.exe`를 직접 실행합니다. (`C:\\path\\to\\ScreenShare`를 실제 경로로 변경)
+Windows에서는 `bash` 없이 가상환경의 `python.exe`를 직접 실행합니다. (`C:\\path\\to\\remote-desk-agy-mcp`를 실제 경로로 변경)
 
 **`%USERPROFILE%\.gemini\config\plugins\screen-share\mcp_config.json`**:
 ```json
 {
   "mcpServers": {
     "screen-share": {
-      "command": "C:\\path\\to\\ScreenShare\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\path\\to\\ScreenShare\\server.py"]
+      "command": "C:\\path\\to\\remote-desk-agy-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\remote-desk-agy-mcp\\server.py"]
     }
   }
 }
