@@ -66,4 +66,4 @@
 - **UI 수정 사항이 바로 반영되지 않는 경우**:
   `python build_html.py`로 `app.html`을 다시 빌드한 뒤, 열려 있던 Screen Share 탭을 닫고 다시 열면 새 UI가 로드됩니다.
 - **`Screen capture failed` 오류가 뜨는 경우**:
-  호스트의 X11 세션(`DISPLAY`)이 살아 있는지 확인하세요. 플러그인 런처([screen-share-server](file:///home/seraph/.gemini/config/plugins/screen-share/bin/screen-share-server))는 `DISPLAY`가 비어 있을 때 기본값 `:10.0`을 사용합니다.
+  호스트의 X11 세션(`DISPLAY`)이 살아 있는지 확인하세요. 플러그인 런처(`~/.gemini/config/plugins/screen-share/bin/screen-share-server`)는 `DISPLAY`가 비어 있을 때 기본값을 사용하도록 설정되어 있습니다.
