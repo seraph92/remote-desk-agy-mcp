@@ -35,5 +35,5 @@
 ## 3. Public 저장소 전환 전 체크리스트
 
 - [x] **코드/문서 내 개인 경로·비밀번호·토큰 제거**: API 키, 토큰, 내부 IP, 개인 홈 경로(`/home/<user>/...`)가 포함되지 않았는지 확인 완료 (`docs/user-manual.md`의 로컬 경로 링크 정리 완료).
-- [ ] **Git 커밋 이력(Author) 확인**: 과거 커밋 중 `b4aad85`에 `Server Admin <serveradmin@Serverui-Macmini.local>` 작성자 정보가 포함되어 있습니다. 호스트명 노출까지 완전히 제거하려면 Public 전환 전 `git filter-repo` 등으로 커밋 작성자를 정리하는 것을 권장합니다.
-- [ ] **라이선스 파일(`LICENSE`) 추가**: 오픈소스로 공개 시 MIT, Apache-2.0 등 원하는 라이선스 파일을 루트에 추가하세요.
+- [x] **Git 커밋 이력(Author) 확인**: 커밋 작성자/커미터 정보를 `seraph92 <seraph92@users.noreply.github.com>`으로 통일해 로컬 호스트명 노출을 제거했습니다.
+- [x] **라이선스 파일(`LICENSE`) 추가**: 루트에 MIT 라이선스([LICENSE](../LICENSE))를 추가했습니다.
