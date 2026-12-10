@@ -43,6 +43,20 @@ uv pip install --python .venv\Scripts\python.exe -e .
 
 Antigravity automatically discovers plugins placed under `~/.gemini/config/plugins/<plugin-name>/` (Windows: `%USERPROFILE%\.gemini\config\plugins\<plugin-name>\`).
 
+### Automatic setup (recommended)
+
+```bash
+.venv/bin/python scripts/install_plugin.py          # Windows: .venv\Scripts\python.exe scripts\install_plugin.py
+```
+
+This writes `plugin.json`, `mcp_config.json`, and (Linux/macOS) `bin/screen-share-server` pointing at this checkout. Options:
+
+- `--readonly`: disable remote input on the server (`SCREEN_SHARE_READONLY=1`)
+- `--no-model-capture`: hide `capture_screenshot` from the AI (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
+- `--dry-run`: print the files without writing them; `--force`: overwrite existing files
+
+The sections below describe the same files for manual setup.
+
 ### 3.1 `plugin.json` (All Platforms)
 `~/.gemini/config/plugins/screen-share/plugin.json`:
 ```json

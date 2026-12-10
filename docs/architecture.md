@@ -57,9 +57,8 @@ flowchart LR
 | `open_screen_share` | `model`, `app` | Entrypoint tool (`aux_pane` & `global`, title `"Screen Share"`). Accepts empty `{}` arguments; returns available monitors and initial config. |
 | `list_monitors` | `app` only | Returns display geometry (`id`, `label`, `left`, `top`, `width`, `height`, `isPrimary`). |
 | `capture_frame` | `app` only | Captures the target monitor, checks `blake2b` hash against `last_hash`, and returns either `unchanged: true` or a WebP `data:image/webp;base64,...` payload. |
-| `send_mouse` | `app` only | Injects mouse `move`, `down`, `up`, `click`, `dblclick`, and `wheel` events at monitor-relative coordinates. |
-| `send_key` | `app` only | Injects keyboard `down`, `up`, and `press` events mapped from browser `KeyboardEvent.key`. |
-| `capture_screenshot` | `model` only | Returns `ImageContent` (JPEG) so the AI assistant can directly inspect the screen when requested. |
+| `send_input` | `app` only | Applies an ordered batch of input events (`mouse`, `wheel`, `key`, `text`, `release_all`). Pointer coordinates are normalized to `[0, 1]` of the selected monitor. Disabled when `SCREEN_SHARE_READONLY=1`. |
+| `capture_screenshot` | `model` only | Returns `ImageContent` (JPEG) so the AI assistant can directly inspect the screen when requested. Not registered when `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`. |
 
 ---
 
@@ -74,7 +73,9 @@ flowchart LR
    - After 3 consecutive unchanged frames, the client backs off the polling interval (up to `1.75×` base interval, capped at `1800 ms`).
    - Mouse clicks, wheel events, and key presses reset the backoff and schedule a fast `75 ms` refresh so UI feedback appears immediately.
 4. **In-Flight Concurrency Guard**:
-   - Antigravity limits each MCP App to 4 concurrent `callServerTool` calls. The client enforces at most 1 capture request (`state.inFlight`) and at most 2 concurrent input requests (`state.inputInFlight < 2`), throttling `mousemove` (during drag) and `wheel` events to `80 ms`.
+   - Antigravity limits each MCP App to 4 concurrent `callServerTool` calls. The client keeps at most 1 capture request and 1 input request in flight.
+   - Input events go through a FIFO queue and are sent as one `send_input` batch per call, so events are **never dropped and never reordered**. While a call is in flight, consecutive `move`/`drag` events are coalesced (latest position wins) and `wheel` deltas are summed. Pointer moves are throttled to `33 ms`.
+   - Forced captures (Snap, Attach, preset/monitor change) wait for an in-flight capture and then take a fresh frame.
 
 ---
 
@@ -83,17 +84,20 @@ flowchart LR
 - `isViewActive()` checks `document.visibilityState === 'visible'`, `window.innerWidth > 0 && window.innerHeight > 0`, and `!state.unloaded`.
 - `visibilitychange`, `ResizeObserver` on `document.documentElement`, and `pagehide` immediately call `stopLoop()`, clearing all timers and transitioning the status pill to `Hidden`.
 - Switching back to the Screen Share tab automatically restarts the capture loop.
+- Hiding the pane, losing window focus, turning control off, or switching monitors sends `release_all`, so keys held at that moment are not left stuck on the host.
 
 ---
 
 ## 6. Cross-Platform Input Injection
 
-- **Input Backends (`send_mouse`, `send_key`)**:
-  - **Linux (X11)**: `Xlib.ext.xtest.fake_input` (`python-xlib`)
-  - **Windows**: `ctypes.windll.user32` (`SetCursorPos`, `mouse_event`, `keybd_event`, `SendInput` Unicode)
-  - **macOS**: `Quartz` (`CGEventCreateMouseEvent`, `CGEventCreateScrollWheelEvent`, `CGEventCreateKeyboardEvent`)
-- The UI maps pointer events on `<img id="screenImg">` via `getBoundingClientRect()` into original monitor pixel coordinates `[0, origWidth - 1] × [0, origHeight - 1]`.
-- On the server, `send_mouse` adds the selected monitor's `(left, top)` offset and clamps to monitor bounds under `_input_lock`.
+- **Input Backends (`send_input`)**:
+  - **Linux (X11)**: `Xlib.ext.xtest.fake_input` (`python-xlib`). Characters missing from the current keymap (e.g. Hangul) are typed by temporarily mapping their Unicode keysym onto an unused keycode.
+  - **Windows**: `user32.SendInput` (virtual keys with `KEYEVENTF_EXTENDEDKEY` for navigation keys, `KEYEVENTF_UNICODE` for text, `MOUSEEVENTF_WHEEL`/`HWHEEL`) plus `SetCursorPos`.
+  - **macOS**: `Quartz` `CGEvent` with explicit modifier flags (`CGEventSetFlags`), `kCGEventFlagsChanged` for modifier keys, click-state tracking for double clicks, and pixel-unit scroll events.
+- **Coordinates**: the UI maps pointer events on `<img id="screenImg">` via `getBoundingClientRect()` to normalized `[0, 1]` positions. The server converts them with the selected monitor's geometry from mss (`_to_abs`). This keeps input correct when the captured image size differs from the input coordinate space (macOS Retina captures at 2× pixels while `CGEvent` uses points).
+- **Key state**: the server records, per key, the physical key chosen at keydown and reuses it for the keyup, so the same key is always released even if modifiers changed in between. Shortcuts (Ctrl/Alt/Cmd + character) use layout virtual keys; plain characters use Unicode events so text is layout-independent.
+- **Wheel**: browser pixel deltas are converted per platform: notch accumulation on X11 (buttons 4–7), proportional `WHEEL_DELTA` on Windows, pixel scroll on macOS. Horizontal scrolling is supported.
+- All events in a batch are applied in order under `_input_lock`.
 
 ---
 

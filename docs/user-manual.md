@@ -9,7 +9,7 @@
 ## 1. Key Features
 
 - **Live Screen Sharing**: Streams your display (single monitor or all displays) in WebP format.
-- **Remote Mouse & Keyboard Control**: Supports left/middle/right clicks, double-click, drag, scroll wheel, and keyboard input.
+- **Remote Mouse & Keyboard Control**: Supports left/middle/right clicks, double-click, drag, hover, vertical/horizontal scrolling, keyboard shortcuts, and text entry (including Korean/CJK via **Type**).
 - **Traffic Optimization**: Skips image encoding and transfer (`0 B`) when the screen hasn't changed, and backs off polling when idle.
 - **Zero Idle Traffic**: Automatically stops all polling when the pane is closed or switched to another tab.
 - **AI Chat Integration**: `Attach` the current frame to your next chat message or `Ask AI` to inspect the screen.
@@ -30,12 +30,14 @@
 | **Status Pill** | `Live` (green): streaming / `Paused` (gray): manually paused / `Hidden` (yellow): paused because tab is hidden / `Error` (red): capture error |
 | **Metrics (`1280×720 · 42 KB · 36 ms`)** | Current resolution, payload size, and round-trip latency. Displays `idle (0 B)` when the screen is static. |
 | **Pause / Resume** | Manually pause or resume live frame polling. |
-| **Control: On / Off** | Toggle remote mouse & keyboard input. Set to `Off` for view-only mode. |
+| **Control: On / Off** | Toggle remote mouse & keyboard input. Set to `Off` for view-only mode. Shows `View only` when the server runs with `SCREEN_SHARE_READONLY=1`. |
 | **Snap** | Force-capture a single fresh frame immediately, even while paused. |
 | **Display Selector** | Choose an individual monitor or `All Displays`. |
 | **FPS Selector (`0.5` – `6 fps`)** | Adjust maximum capture frame rate. |
 | **Resolution / Quality Preset** | Choose between `Fast (960px)`, `Balanced (1280px)`, `Sharp (1920px)`, and `Full (Native)`. |
 | **Fit / 1:1** | Toggle between fit-to-pane scaling (`Fit`) and native pixel scrolling (`1:1`). |
+| **Type** | Opens a text box. Text you send is typed on the remote screen character by character, independent of keyboard layout (use this for Korean/CJK or long text). `Enter` sends, `Shift+Enter` adds a newline. |
+| **Keys…** | Sends combinations the host app would otherwise intercept (`Alt+Tab`, `Alt+F4`, `Win/Cmd`, `Ctrl+Esc`, `Ctrl+Shift+Esc`, `Ctrl+Alt+Del` on Linux, `PrintScreen`), or **Release all keys** if a key seems stuck. |
 | **Attach** *(side pane only)* | Attach the latest screen frame as context for your next chat message. |
 | **Ask AI** *(side pane only)* | Send a message asking the AI assistant to inspect the current screen. |
 
@@ -59,5 +61,8 @@
 ## 6. Troubleshooting
 
 - **Not visible in `+` menu**: Check **`...` > MCP Servers** to verify `screen-share_screen-share` is running without errors.
+- **IME (Korean/Japanese/Chinese) input does nothing**: Keystrokes composed by an IME cannot be forwarded one by one. Switch your local input method to English for shortcuts, and use **Type** for non-Latin text.
+- **A key or mouse button seems stuck on the host**: Choose **Keys… > Release all keys**. Held keys are also released automatically when the pane is hidden or loses focus.
+- **Black screen on Linux**: Wayland sessions are not supported (only XWayland windows are visible). Log in with an X11/Xorg session; the pane shows a warning when Wayland is detected.
 - **UI changes not reflected**: Run `.venv/bin/python build_html.py` to rebuild `app.html`, then close and reopen the Screen Share tab.
 - **Linux `Screen capture failed`**: Verify `DISPLAY` is active on the host (e.g., `echo $DISPLAY` in a GUI terminal) and matches the fallback in `bin/screen-share-server`.
