@@ -4,7 +4,11 @@ Writes plugin.json, mcp_config.json and (on Linux/macOS) bin/screen-share-server
 under ~/.gemini/config/plugins/screen-share/, pointing at this repository and
 its .venv interpreter.
 
-    python scripts/install_plugin.py [--readonly] [--no-model-capture] [--no-clipboard] [--dry-run] [--force]
+    python scripts/install_plugin.py [--readonly] [--no-model-capture] [--no-clipboard] [--display DISPLAY]
+                                     [--dry-run] [--force]
+
+On Linux the launcher falls back to the X display that was current when the
+installer ran (or --display) if Antigravity starts the server without DISPLAY.
 """
 
 from __future__ import annotations
@@ -12,12 +16,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN_NAME = "screen-share"
 DESCRIPTION = "Live local computer screen sharing panel in the Antigravity side pane (+) menu and sidebar."
+DEFAULT_DISPLAY = ":0"
+# Host names, socket paths (macOS XQuartz) and ":N.S" — nothing a shell would expand.
+_DISPLAY_RE = re.compile(r"[A-Za-z0-9_.\-/]*:[0-9]+(\.[0-9]+)?")
 
 
 def venv_python(repo: Path) -> Path:
@@ -37,13 +45,25 @@ def env_vars(args: argparse.Namespace) -> dict[str, str]:
     return env
 
 
-def launcher_script(python: Path, server: Path, env: dict[str, str]) -> str:
+def default_display() -> str:
+    """The X display the launcher should fall back to: the installer's own DISPLAY, else ":0"."""
+    current = os.environ.get("DISPLAY", "")
+    return current if _DISPLAY_RE.fullmatch(current) else DEFAULT_DISPLAY
+
+
+def display_arg(value: str) -> str:
+    if not _DISPLAY_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"invalid X display {value!r} (expected e.g. :0 or localhost:10.0)")
+    return value
+
+
+def launcher_script(python: Path, server: Path, env: dict[str, str], display: str = DEFAULT_DISPLAY) -> str:
     exports = "".join(f'export {k}="{v}"\n' for k, v in env.items())
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 
 if [[ "$(uname -s)" == "Linux" && -z "${{DISPLAY:-}}" && -z "${{WAYLAND_DISPLAY:-}}" ]]; then
-  export DISPLAY=":0"
+  export DISPLAY="{display}"
 fi
 {exports}
 exec "{python}" "{server}" "$@"
@@ -62,7 +82,7 @@ def plan(dest: Path, args: argparse.Namespace) -> dict[Path, str]:
         if env:
             entry["env"] = env
     else:
-        files[dest / "bin" / "screen-share-server"] = launcher_script(python, server, env)
+        files[dest / "bin" / "screen-share-server"] = launcher_script(python, server, env, args.display)
         entry = {"command": "bash", "args": ["${PLUGIN_ROOT}/bin/screen-share-server"]}
     files[dest / "mcp_config.json"] = json.dumps({"mcpServers": {PLUGIN_NAME: entry}}, indent=2) + "\n"
     return files
@@ -79,6 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--readonly", action="store_true", help="disable remote mouse/keyboard input")
     parser.add_argument("--no-model-capture", action="store_true", help="do not expose capture_screenshot to the AI")
     parser.add_argument("--no-clipboard", action="store_true", help="disable clipboard sync with the host")
+    parser.add_argument(
+        "--display",
+        type=display_arg,
+        default=default_display(),
+        help="X display used when the server starts without DISPLAY (Linux; default: current DISPLAY, %(default)s)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="print the files instead of writing them")
     parser.add_argument("--force", action="store_true", help="overwrite existing files")
     args = parser.parse_args(argv)

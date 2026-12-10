@@ -54,6 +54,7 @@ Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디�
 - `--readonly`: 서버에서 원격 입력 비활성화 (`SCREEN_SHARE_READONLY=1`)
 - `--no-model-capture`: AI에게 `capture_screenshot` 툴을 노출하지 않음 (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
 - `--no-clipboard`: 클립보드 동기화 비활성화 (`SCREEN_SHARE_DISABLE_CLIPBOARD=1`)
+- `--display DISPLAY` (Linux): Antigravity가 `DISPLAY` 없이 서버를 실행할 때 사용할 X 디스플레이. 기본값은 설치 프로그램을 실행한 셸의 `DISPLAY`(예: xrdp 세션의 `:10.0`)이며, 없으면 `:0`
 - `--dry-run`: 파일을 쓰지 않고 내용만 출력, `--force`: 기존 파일 덮어쓰기
 
 아래 절은 같은 파일을 수동으로 만드는 방법입니다.
@@ -92,6 +93,8 @@ fi
 
 exec /path/to/remote-desk-agy-mcp/.venv/bin/python /path/to/remote-desk-agy-mcp/server.py "$@"
 ```
+
+`DISPLAY` 기본값은 사용 중인 X 디스플레이로 바꾸세요(`echo $DISPLAY`로 확인, xrdp 세션은 보통 `:10.0`).
 
 실행 권한 부여:
 ```bash
