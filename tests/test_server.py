@@ -314,3 +314,15 @@ def test_win_input_struct_size_matches_sendinput():
     assert ctypes.sizeof(win.INPUT) == (40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28)
     assert win.resolve_key("c", frozenset({"Control"}))[0] == "vk"
     assert win.resolve_key("한", frozenset()) == ("uni", "한")
+
+
+def test_text_is_typed_with_held_modifiers_released(fake):
+    # Ctrl is still held from the Ctrl+V that triggered a local paste.
+    server.send_input(events=[{"type": "key", "action": "down", "key": "Control"}])
+    fake.log.clear()
+    _ok(server.send_input(events=[{"type": "text", "text": "a\n"}]))
+    ctrl = ("spec", "Control", "plain")
+    assert fake.log[0] == ("key", ctrl, False, frozenset())  # released first
+    assert fake.log[1] == ("type", "a")
+    assert fake.log[-1] == ("key", ctrl, True, frozenset({"Control"}))  # restored
+    assert "Control" in server._held_keys

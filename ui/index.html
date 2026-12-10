@@ -297,6 +297,8 @@
           <option value="Control+Shift+Escape">Ctrl+Shift+Esc</option>
           <option value="Control+Alt+Delete">Ctrl+Alt+Del (Linux)</option>
           <option value="PrintScreen">PrintScreen</option>
+          <option value="Control+v">Ctrl+V (remote clipboard)</option>
+          <option value="Meta+v">Cmd+V (remote clipboard)</option>
           <option value="__release__">Release all keys</option>
         </select>
       </div>
@@ -369,6 +371,7 @@
     const MAX_BATCH = 64;
     const MAX_QUEUE = 512;
     const MOVE_THROTTLE_MS = 33;
+    const MAX_PASTE = 20000;
 
     const state = {
       live: true,
@@ -957,12 +960,43 @@
         return;
       }
       if (e.key === 'Unidentified' || e.key === 'Dead') return;
+      if (isLocalPasteShortcut(e)) {
+        // Let the browser fire a 'paste' event carrying the LOCAL clipboard;
+        // the key itself is not forwarded (see the paste handler below).
+        e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const id = e.code || e.key;
       const key = pressedKeys.get(id) ?? e.key;
       pressedKeys.set(id, key);
       enqueueInput({ type: 'key', action: 'down', key }, { refresh: true });
+    });
+
+    function isLocalPasteShortcut(e) {
+      const isV = e.code === 'KeyV' || e.key === 'v' || e.key === 'V';
+      if (isV && (e.ctrlKey || e.metaKey) && !e.altKey) return true;
+      return e.key === 'Insert' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+    }
+
+    // Ctrl/Cmd+V (or Shift+Insert) pastes the local clipboard by typing its
+    // text on the host. The host's own clipboard is reachable via Keys… menu.
+    viewport.addEventListener('paste', (e) => {
+      if (!controlEnabled()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (!text) {
+        showToast('Local clipboard has no text');
+        return;
+      }
+      if (text.length > MAX_PASTE) {
+        showToast(`Clipboard too large (${text.length} chars, max ${MAX_PASTE})`);
+        return;
+      }
+      sendText(text);
+      showToast(`Pasting ${text.length} character(s) from local clipboard…`);
     });
 
     viewport.addEventListener('keyup', (e) => {

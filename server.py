@@ -777,14 +777,31 @@ def _mouse(action: str, x: int, y: int, button: str) -> None:
 
 
 def _type_text(text: str) -> None:
+    """Type text literally.
+
+    Modifiers still held on the host (e.g. Ctrl from the Ctrl+V that triggered
+    a paste) are released while typing so characters are not interpreted as
+    shortcuts, then pressed again to keep host state in sync with the client.
+    """
     b = _backend()
-    for ch in text.replace("\r\n", "\n"):
-        if ch in ("\n", "\r"):
-            _key("Enter", "press")
-        elif ch == "\t":
-            _key("Tab", "press")
-        else:
-            b.type_char(ch)
+    held = {k: spec for k, spec in _held_keys.items() if k in MODIFIER_KEYS}
+    for spec in held.values():
+        b.key_event(spec, False, frozenset())
+    try:
+        for ch in text.replace("\r\n", "\n"):
+            if ch in ("\n", "\r"):
+                b.key_event(b.resolve_key("Enter", frozenset()), True, frozenset())
+                b.key_event(b.resolve_key("Enter", frozenset()), False, frozenset())
+            elif ch == "\t":
+                b.key_event(b.resolve_key("Tab", frozenset()), True, frozenset())
+                b.key_event(b.resolve_key("Tab", frozenset()), False, frozenset())
+            else:
+                b.type_char(ch)
+    finally:
+        restored: set[str] = set()
+        for key, spec in held.items():
+            restored.add(key)
+            b.key_event(spec, True, frozenset(restored))
 
 
 def _release_all() -> list[str]:

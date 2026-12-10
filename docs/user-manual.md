@@ -37,7 +37,7 @@
 | **Resolution / Quality Preset** | Choose between `Fast (960px)`, `Balanced (1280px)`, `Sharp (1920px)`, and `Full (Native)`. |
 | **Fit / 1:1** | Toggle between fit-to-pane scaling (`Fit`) and native pixel scrolling (`1:1`). |
 | **Type** | Opens a text box. Text you send is typed on the remote screen character by character, independent of keyboard layout (use this for Korean/CJK or long text). `Enter` sends, `Shift+Enter` adds a newline. |
-| **Keys…** | Sends combinations the host app would otherwise intercept (`Alt+Tab`, `Alt+F4`, `Win/Cmd`, `Ctrl+Esc`, `Ctrl+Shift+Esc`, `Ctrl+Alt+Del` on Linux, `PrintScreen`), or **Release all keys** if a key seems stuck. |
+| **Keys…** | Sends combinations the host app would otherwise intercept (`Alt+Tab`, `Alt+F4`, `Win/Cmd`, `Ctrl+Esc`, `Ctrl+Shift+Esc`, `Ctrl+Alt+Del` on Linux, `PrintScreen`), or **Release all keys** if a key seems stuck. `Ctrl+V / Cmd+V (remote clipboard)` pastes the host's own clipboard. |
 | **Attach** *(side pane only)* | Attach the latest screen frame as context for your next chat message. |
 | **Ask AI** *(side pane only)* | Send a message asking the AI assistant to inspect the current screen. |
 
@@ -61,6 +61,7 @@
 ## 6. Troubleshooting
 
 - **Not visible in `+` menu**: Check **`...` > MCP Servers** to verify `screen-share_screen-share` is running without errors.
+- **Pasting from your local clipboard**: With the viewport focused, press `Ctrl+V` (`Cmd+V` on macOS) or `Shift+Insert`. The local clipboard text is typed on the host (up to 20,000 characters). Clipboards are not synchronized, so to paste the host's own clipboard (something you copied on the host), use **Keys… > Ctrl+V (remote clipboard)**.
 - **IME (Korean/Japanese/Chinese) input does nothing**: Keystrokes composed by an IME cannot be forwarded one by one. Switch your local input method to English for shortcuts, and use **Type** for non-Latin text.
 - **A key or mouse button seems stuck on the host**: Choose **Keys… > Release all keys**. Held keys are also released automatically when the pane is hidden or loses focus.
 - **Black screen on Linux**: Wayland sessions are not supported (only XWayland windows are visible). Log in with an X11/Xorg session; the pane shows a warning when Wayland is detected.
