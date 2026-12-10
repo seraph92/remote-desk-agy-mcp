@@ -216,6 +216,38 @@
     .toast.show {
       opacity: 1;
     }
+    .typebar {
+      display: flex;
+      gap: 6px;
+      align-items: flex-end;
+      padding: 6px 10px;
+      background: var(--color-background-secondary, #1a1d24);
+      border-bottom: 1px solid var(--color-border-primary, rgba(255, 255, 255, 0.12));
+      flex-shrink: 0;
+    }
+
+    .typebar textarea {
+      flex: 1;
+      min-height: 26px;
+      max-height: 120px;
+      resize: vertical;
+      background: var(--color-background-primary, #111318);
+      color: var(--color-text-primary, #e6e8ec);
+      border: 1px solid var(--color-border-primary, rgba(255, 255, 255, 0.14));
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    .warning-banner {
+      padding: 6px 10px;
+      background: rgba(234, 179, 8, 0.14);
+      color: var(--color-text-warning, #fde68a);
+      border-bottom: 1px solid rgba(234, 179, 8, 0.35);
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
   </style>
 </head>
 <body>
@@ -254,6 +286,19 @@
         </select>
 
         <button id="fitBtn" type="button" title="Toggle Fit / 1:1">Fit</button>
+        <button id="typeBtn" type="button" title="Type or paste text (supports Korean and other non-ASCII input)">Type</button>
+
+        <select id="keysSelect" title="Send special key combination">
+          <option value="" selected>Keys…</option>
+          <option value="Alt+Tab">Alt+Tab</option>
+          <option value="Alt+F4">Alt+F4</option>
+          <option value="Meta">Win / Cmd</option>
+          <option value="Control+Escape">Ctrl+Esc</option>
+          <option value="Control+Shift+Escape">Ctrl+Shift+Esc</option>
+          <option value="Control+Alt+Delete">Ctrl+Alt+Del (Linux)</option>
+          <option value="PrintScreen">PrintScreen</option>
+          <option value="__release__">Release all keys</option>
+        </select>
       </div>
 
       <div id="chatActions" class="toolbar-group hidden">
@@ -261,6 +306,13 @@
         <button id="askBtn" type="button" class="primary hidden" title="Ask AI about the current screen">Ask AI</button>
       </div>
     </div>
+
+    <div id="typeBar" class="typebar hidden">
+      <textarea id="typeInput" rows="1" placeholder="Text to type on the remote screen (Enter = send, Shift+Enter = newline)"></textarea>
+      <button id="typeSendBtn" type="button" class="primary">Send</button>
+    </div>
+
+    <div id="warningBanner" class="warning-banner hidden"></div>
 
     <div id="errorBanner" class="error-banner hidden">
       <span id="errorText"></span>
@@ -386,37 +438,53 @@ container holding the app. Specify either width or maxWidth, and either height o
   <script type="module">
     const { App, applyDocumentTheme, applyHostStyleVariables } = window.__McpExtApps;
 
-    const statusDot = document.getElementById('statusDot');
-    const statusText = document.getElementById('statusText');
-    const metricsText = document.getElementById('metricsText');
-    const toggleLiveBtn = document.getElementById('toggleLiveBtn');
-    const controlBtn = document.getElementById('controlBtn');
-    const snapBtn = document.getElementById('snapBtn');
-    const monitorSelect = document.getElementById('monitorSelect');
-    const fpsSelect = document.getElementById('fpsSelect');
-    const presetSelect = document.getElementById('presetSelect');
-    const fitBtn = document.getElementById('fitBtn');
-    const chatActions = document.getElementById('chatActions');
-    const attachBtn = document.getElementById('attachBtn');
-    const askBtn = document.getElementById('askBtn');
-    const errorBanner = document.getElementById('errorBanner');
-    const errorText = document.getElementById('errorText');
-    const retryBtn = document.getElementById('retryBtn');
-    const viewport = document.getElementById('viewport');
-    const placeholder = document.getElementById('placeholder');
-    const screenImg = document.getElementById('screenImg');
-    const toast = document.getElementById('toast');
+    // Replaced with the pyproject.toml version by build_html.py.
+    const APP_VERSION = '1.3.0';
+
+    const $ = (id) => document.getElementById(id);
+    const statusDot = $('statusDot');
+    const statusText = $('statusText');
+    const metricsText = $('metricsText');
+    const toggleLiveBtn = $('toggleLiveBtn');
+    const controlBtn = $('controlBtn');
+    const snapBtn = $('snapBtn');
+    const monitorSelect = $('monitorSelect');
+    const fpsSelect = $('fpsSelect');
+    const presetSelect = $('presetSelect');
+    const fitBtn = $('fitBtn');
+    const typeBtn = $('typeBtn');
+    const keysSelect = $('keysSelect');
+    const typeBar = $('typeBar');
+    const typeInput = $('typeInput');
+    const typeSendBtn = $('typeSendBtn');
+    const chatActions = $('chatActions');
+    const attachBtn = $('attachBtn');
+    const askBtn = $('askBtn');
+    const warningBanner = $('warningBanner');
+    const errorBanner = $('errorBanner');
+    const errorText = $('errorText');
+    const retryBtn = $('retryBtn');
+    const viewport = $('viewport');
+    const placeholder = $('placeholder');
+    const screenImg = $('screenImg');
+    const toast = $('toast');
+
+    const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph']);
+    const TEXT_CHUNK = 200;
+    const MAX_BATCH = 64;
+    const MAX_QUEUE = 512;
+    const MOVE_THROTTLE_MS = 33;
 
     const state = {
       live: true,
       control: true,
+      readOnly: false,
       monitor: 1,
       fps: 2,
       maxWidth: 1280,
       quality: 70,
       actualSize: false,
-      inFlight: false,
-      inputInFlight: 0,
+      capturePromise: null,
       timerId: null,
       quickRefreshId: null,
       connected: false,
@@ -426,7 +494,8 @@ container holding the app. Specify either width or maxWidth, and either height o
       origWidth: 0,
       origHeight: 0,
       lastMoveSentAt: 0,
-      lastWheelSentAt: 0,
+      imeHintShown: false,
+      lastInputErrorAt: 0,
     };
 
     function isViewActive() {
@@ -436,10 +505,12 @@ container holding the app. Specify either width or maxWidth, and either height o
       return true;
     }
 
+    let toastTimer = null;
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add('show');
-      setTimeout(() => toast.classList.remove('show'), 2200);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
     }
 
     function setError(msg) {
@@ -452,6 +523,11 @@ container holding the app. Specify either width or maxWidth, and either height o
       errorBanner.classList.remove('hidden');
       statusDot.className = 'dot error';
       statusText.textContent = 'Error';
+    }
+
+    function setWarning(msg) {
+      warningBanner.textContent = msg || '';
+      warningBanner.classList.toggle('hidden', !msg);
     }
 
     function updateStatusUI() {
@@ -478,6 +554,17 @@ container holding the app. Specify either width or maxWidth, and either height o
       }
     }
 
+    function updateControlUI() {
+      const on = state.control && !state.readOnly;
+      controlBtn.textContent = state.readOnly ? 'View only' : on ? 'Control: On' : 'Control: Off';
+      controlBtn.disabled = state.readOnly;
+      controlBtn.classList.toggle('active', on);
+      viewport.classList.toggle('control-active', on);
+      typeBtn.disabled = !on;
+      keysSelect.disabled = !on;
+      if (!on) typeBar.classList.add('hidden');
+    }
+
     function populateMonitors(monitors) {
       if (!Array.isArray(monitors) || monitors.length === 0) return;
       const current = String(state.monitor);
@@ -493,6 +580,16 @@ container holding the app. Specify either width or maxWidth, and either height o
       } else {
         state.monitor = Number(monitorSelect.options[0].value);
         monitorSelect.value = String(state.monitor);
+      }
+    }
+
+    function applyServerInfo(sc) {
+      if (!sc) return;
+      if ('warning' in sc) setWarning(sc.warning);
+      const readOnly = sc.readOnly ?? sc.config?.readOnly;
+      if (typeof readOnly === 'boolean') {
+        state.readOnly = readOnly;
+        updateControlUI();
       }
     }
 
@@ -513,6 +610,10 @@ container holding the app. Specify either width or maxWidth, and either height o
       }
     }
 
+    // -----------------------------------------------------------------------
+    // Capture loop
+    // -----------------------------------------------------------------------
+
     function stopLoop() {
       if (state.timerId !== null) {
         clearTimeout(state.timerId);
@@ -524,9 +625,7 @@ container holding the app. Specify either width or maxWidth, and either height o
       }
     }
 
-    async function captureOnce(forceFull = false) {
-      if (!state.connected || state.inFlight || !isViewActive()) return;
-      state.inFlight = true;
+    async function doCapture(forceFull) {
       const started = performance.now();
       try {
         const res = await app.callServerTool({
@@ -539,8 +638,7 @@ container holding the app. Specify either width or maxWidth, and either height o
           },
         });
         if (res?.isError) {
-          const msg = res.content?.[0]?.text || 'Capture failed';
-          setError(msg);
+          setError(res.content?.[0]?.text || 'Capture failed');
           return;
         }
         const data = res?.structuredContent;
@@ -572,8 +670,24 @@ container holding the app. Specify either width or maxWidth, and either height o
         if (!state.unloaded && isViewActive()) {
           setError(err?.message || String(err));
         }
+      }
+    }
+
+    // At most one capture is in flight. A forced capture (Snap/Attach/preset
+    // change) waits for the running one and then takes a fresh frame, so it
+    // never returns with a stale image.
+    async function captureOnce(forceFull = false) {
+      if (!state.connected || !isViewActive()) return;
+      if (state.capturePromise) {
+        if (!forceFull) return;
+        while (state.capturePromise) await state.capturePromise;
+      }
+      const p = doCapture(forceFull);
+      state.capturePromise = p;
+      try {
+        await p;
       } finally {
-        state.inFlight = false;
+        if (state.capturePromise === p) state.capturePromise = null;
       }
     }
 
@@ -611,19 +725,127 @@ container holding the app. Specify either width or maxWidth, and either height o
       }, 75);
     }
 
-    function mapEventToMonitorCoords(e) {
-      if (!state.origWidth || !state.origHeight || screenImg.classList.contains('hidden')) {
-        return null;
+    // -----------------------------------------------------------------------
+    // Input queue: events are never dropped and always applied in order.
+    // Consecutive move/drag/wheel events are coalesced while a call is busy.
+    // -----------------------------------------------------------------------
+
+    const inputQueue = [];
+    let inputPumping = false;
+    let inputNeedsRefresh = false;
+
+    function reportInputError(msg) {
+      const now = performance.now();
+      if (now - state.lastInputErrorAt < 3000) return;
+      state.lastInputErrorAt = now;
+      showToast(`Input failed: ${msg || 'unknown error'}`);
+    }
+
+    function enqueueInput(ev, { coalesce = false, refresh = false } = {}) {
+      if (!state.connected || state.readOnly) return;
+      const last = inputQueue[inputQueue.length - 1];
+      if (coalesce && last?._coalesce && last.type === ev.type && last.action === ev.action) {
+        if (ev.type === 'wheel') {
+          ev = { ...ev, dx: ev.dx + last.dx, dy: ev.dy + last.dy };
+        }
+        inputQueue[inputQueue.length - 1] = { ...ev, _coalesce: true };
+      } else {
+        if (inputQueue.length >= MAX_QUEUE) {
+          const idx = inputQueue.findIndex((e) => e._coalesce);
+          if (idx < 0) {
+            reportInputError('input queue is full');
+            return;
+          }
+          inputQueue.splice(idx, 1);
+        }
+        inputQueue.push(coalesce ? { ...ev, _coalesce: true } : ev);
       }
+      if (refresh) inputNeedsRefresh = true;
+      pumpInput();
+    }
+
+    function takeBatch() {
+      // Text events can take a while to type, so they travel alone.
+      const batch = [];
+      while (inputQueue.length && batch.length < MAX_BATCH) {
+        const next = inputQueue[0];
+        if (next.type === 'text' && batch.length) break;
+        inputQueue.shift();
+        const { _coalesce, ...ev } = next;
+        batch.push(ev);
+        if (ev.type === 'text') break;
+      }
+      return batch;
+    }
+
+    async function pumpInput() {
+      if (inputPumping) return;
+      inputPumping = true;
+      try {
+        while (inputQueue.length && state.connected) {
+          const events = takeBatch();
+          try {
+            const res = await app.callServerTool({
+              name: 'send_input',
+              arguments: { events, monitor: state.monitor },
+            });
+            if (res?.isError) reportInputError(res.content?.[0]?.text);
+          } catch (err) {
+            reportInputError(err?.message || String(err));
+          }
+        }
+      } finally {
+        inputPumping = false;
+      }
+      if (inputNeedsRefresh) {
+        inputNeedsRefresh = false;
+        triggerInputRefresh();
+      }
+    }
+
+    // code -> key string sent at keydown, so keyup releases the same key even
+    // if modifiers changed in between (e.g. Shift released before "A").
+    const pressedKeys = new Map();
+    const pressedButtons = new Set();
+
+    function releaseAllInput() {
+      if (!pressedKeys.size && !pressedButtons.size) return;
+      pressedKeys.clear();
+      pressedButtons.clear();
+      enqueueInput({ type: 'release_all' }, { refresh: true });
+    }
+
+    function sendCombo(combo) {
+      const keys = combo.split('+');
+      for (const key of keys) enqueueInput({ type: 'key', action: 'down', key });
+      for (const key of [...keys].reverse()) {
+        enqueueInput({ type: 'key', action: 'up', key }, { refresh: true });
+      }
+    }
+
+    function sendText(text) {
+      for (let i = 0; i < text.length; i += TEXT_CHUNK) {
+        enqueueInput({ type: 'text', text: text.slice(i, i + TEXT_CHUNK) }, { refresh: true });
+      }
+    }
+
+    function controlEnabled() {
+      return state.connected && state.control && !state.readOnly;
+    }
+
+    // Returns normalized [0, 1] coordinates within the displayed frame, or
+    // null when outside. With clamp=true, positions outside are pinned to the
+    // nearest edge (used for mouseup after dragging out of the image).
+    function mapEventToNormalized(e, clamp = false) {
+      if (screenImg.classList.contains('hidden')) return null;
       const rect = screenImg.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
-      const rx = (e.clientX - rect.left) / rect.width;
-      const ry = (e.clientY - rect.top) / rect.height;
-      if (rx < 0 || rx > 1 || ry < 0 || ry > 1) return null;
-      return {
-        x: Math.max(0, Math.min(state.origWidth - 1, Math.round(rx * state.origWidth))),
-        y: Math.max(0, Math.min(state.origHeight - 1, Math.round(ry * state.origHeight))),
-      };
+      let x = (e.clientX - rect.left) / rect.width;
+      let y = (e.clientY - rect.top) / rect.height;
+      if (!clamp && (x < 0 || x > 1 || y < 0 || y > 1)) return null;
+      x = Math.max(0, Math.min(1, x));
+      y = Math.max(0, Math.min(1, y));
+      return { x, y };
     }
 
     function mouseButtonName(btn) {
@@ -632,45 +854,11 @@ container holding the app. Specify either width or maxWidth, and either height o
       return 'left';
     }
 
-    function mouseButtonFromButtons(buttons) {
-      if (buttons & 1) return 'left';
-      if (buttons & 2) return 'right';
-      if (buttons & 4) return 'middle';
-      return 'left';
-    }
+    // -----------------------------------------------------------------------
+    // App wiring
+    // -----------------------------------------------------------------------
 
-    async function sendMouse(payload, force = false) {
-      if (!state.connected || !state.control) return;
-      if (!force && state.inputInFlight >= 2) return;
-      state.inputInFlight += 1;
-      try {
-        await app.callServerTool({
-          name: 'send_mouse',
-          arguments: { ...payload, monitor: state.monitor },
-        });
-      } catch {
-        // ignore transient input error
-      } finally {
-        state.inputInFlight -= 1;
-      }
-    }
-
-    async function sendKey(payload) {
-      if (!state.connected || !state.control || state.inputInFlight >= 2) return;
-      state.inputInFlight += 1;
-      try {
-        await app.callServerTool({
-          name: 'send_key',
-          arguments: payload,
-        });
-      } catch {
-        // ignore transient input error
-      } finally {
-        state.inputInFlight -= 1;
-      }
-    }
-
-    const app = new App({ name: 'Screen Share', version: '1.1.0' }, {});
+    const app = new App({ name: 'Screen Share', version: APP_VERSION }, {});
 
     app.ontoolinput = ({ arguments: args }) => {
       if (args) applyConfig(args);
@@ -681,6 +869,7 @@ container holding the app. Specify either width or maxWidth, and either height o
       if (sc?.error) setError(sc.error);
       if (sc?.monitors) populateMonitors(sc.monitors);
       if (sc?.config) applyConfig(sc.config);
+      applyServerInfo(sc);
     };
 
     app.onhostcontextchanged = (ctx) => {
@@ -697,14 +886,21 @@ container holding the app. Specify either width or maxWidth, and either height o
         }
       } else {
         stopLoop();
+        releaseAllInput();
       }
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     new ResizeObserver(handleVisibilityChange).observe(document.documentElement);
     window.addEventListener('pagehide', () => {
+      releaseAllInput();
       state.unloaded = true;
       stopLoop();
+    });
+    // Keys held while focus leaves the viewport would never get a keyup.
+    window.addEventListener('blur', releaseAllInput);
+    viewport.addEventListener('blur', () => {
+      if (pressedKeys.size) releaseAllInput();
     });
 
     toggleLiveBtn.addEventListener('click', () => {
@@ -718,10 +914,10 @@ container holding the app. Specify either width or maxWidth, and either height o
     });
 
     controlBtn.addEventListener('click', () => {
+      if (state.readOnly) return;
       state.control = !state.control;
-      controlBtn.textContent = state.control ? 'Control: On' : 'Control: Off';
-      controlBtn.classList.toggle('active', state.control);
-      viewport.classList.toggle('control-active', state.control);
+      if (!state.control) releaseAllInput();
+      updateControlUI();
       if (state.control) viewport.focus();
     });
 
@@ -733,6 +929,7 @@ container holding the app. Specify either width or maxWidth, and either height o
     });
 
     monitorSelect.addEventListener('change', () => {
+      releaseAllInput();
       state.monitor = Number(monitorSelect.value);
       state.lastHash = '';
       captureOnce(true);
@@ -758,91 +955,139 @@ container holding the app. Specify either width or maxWidth, and either height o
       fitBtn.classList.toggle('active', state.actualSize);
     });
 
-    // Mouse & Keyboard listeners on viewport
-    viewport.addEventListener('contextmenu', (e) => {
-      if (state.control) e.preventDefault();
+    typeBtn.addEventListener('click', () => {
+      const show = typeBar.classList.contains('hidden');
+      typeBar.classList.toggle('hidden', !show);
+      if (show) typeInput.focus();
     });
 
-    let activeButton = null;
-    let lastMouseCoords = null;
+    function submitTypedText() {
+      const text = typeInput.value;
+      if (!text || !controlEnabled()) return;
+      sendText(text);
+      typeInput.value = '';
+      showToast(`Typing ${text.length} character(s)…`);
+    }
+
+    typeSendBtn.addEventListener('click', submitTypedText);
+    typeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitTypedText();
+      }
+    });
+
+    keysSelect.addEventListener('change', () => {
+      const value = keysSelect.value;
+      keysSelect.value = '';
+      if (!value || !controlEnabled()) return;
+      if (value === '__release__') {
+        pressedKeys.clear();
+        pressedButtons.clear();
+        enqueueInput({ type: 'release_all' }, { refresh: true });
+        showToast('Released all keys');
+      } else {
+        sendCombo(value);
+      }
+      viewport.focus();
+    });
+
+    // Mouse & keyboard listeners on viewport
+    viewport.addEventListener('contextmenu', (e) => {
+      if (controlEnabled()) e.preventDefault();
+    });
+
+    let lastPointer = null;
 
     viewport.addEventListener('mousedown', (e) => {
-      if (!state.control) return;
+      if (!controlEnabled()) return;
       viewport.focus();
-      const coords = mapEventToMonitorCoords(e);
-      if (!coords) return;
+      const pos = mapEventToNormalized(e);
+      if (!pos) return;
       e.preventDefault();
       const button = mouseButtonName(e.button);
-      activeButton = button;
-      lastMouseCoords = coords;
-      sendMouse({ action: 'down', x: coords.x, y: coords.y, button }, true);
+      pressedButtons.add(button);
+      lastPointer = pos;
+      enqueueInput({ type: 'mouse', action: 'down', button, ...pos });
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (!state.control) return;
-      const inViewport = viewport.contains(e.target);
-      if (!inViewport && !activeButton) return;
-      const coords = mapEventToMonitorCoords(e) || lastMouseCoords;
-      if (!coords) {
-        activeButton = null;
-        return;
-      }
-      if (inViewport) e.preventDefault();
-      const button = activeButton || mouseButtonName(e.button);
-      activeButton = null;
-      sendMouse({ action: 'up', x: coords.x, y: coords.y, button }, true)
-        .then(() => triggerInputRefresh());
-    });
-
-    viewport.addEventListener('dblclick', (e) => {
-      if (!state.control) return;
-      const coords = mapEventToMonitorCoords(e);
-      if (!coords) return;
-      e.preventDefault();
-      sendMouse({ action: 'dblclick', x: coords.x, y: coords.y, button: 'left' }, true)
-        .then(() => triggerInputRefresh());
+      if (!controlEnabled()) return;
+      const button = mouseButtonName(e.button);
+      if (!pressedButtons.has(button)) return;
+      pressedButtons.delete(button);
+      const pos = mapEventToNormalized(e, true) || lastPointer;
+      if (!pos) return;
+      if (viewport.contains(e.target)) e.preventDefault();
+      // Double clicks are detected by the remote OS from two down/up pairs,
+      // so no separate dblclick event is sent.
+      enqueueInput({ type: 'mouse', action: 'up', button, ...pos }, { refresh: true });
     });
 
     viewport.addEventListener('mousemove', (e) => {
-      if (!state.control || e.buttons === 0) return;
+      if (!controlEnabled()) return;
       const now = performance.now();
-      if (now - state.lastMoveSentAt < 80) return;
-      const coords = mapEventToMonitorCoords(e);
-      if (!coords) return;
+      if (now - state.lastMoveSentAt < MOVE_THROTTLE_MS) return;
+      const pos = mapEventToNormalized(e);
+      if (!pos) return;
       state.lastMoveSentAt = now;
-      lastMouseCoords = coords;
-      sendMouse({
-        action: 'drag',
-        x: coords.x,
-        y: coords.y,
-        button: mouseButtonFromButtons(e.buttons),
-      });
+      lastPointer = pos;
+      const dragging = pressedButtons.size > 0;
+      enqueueInput(
+        { type: 'mouse', action: dragging ? 'drag' : 'move', button: 'left', ...pos },
+        { coalesce: true, refresh: dragging },
+      );
     });
 
     viewport.addEventListener('wheel', (e) => {
-      if (!state.control) return;
-      const now = performance.now();
-      if (now - state.lastWheelSentAt < 80) return;
-      const coords = mapEventToMonitorCoords(e);
-      if (!coords) return;
+      if (!controlEnabled()) return;
+      const pos = mapEventToNormalized(e);
+      if (!pos) return;
       e.preventDefault();
-      state.lastWheelSentAt = now;
-      sendMouse({ action: 'wheel', x: coords.x, y: coords.y, delta_y: Math.round(e.deltaY) })
-        .then(() => triggerInputRefresh());
+      // Normalize line/page deltas to pixels.
+      const scale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+      enqueueInput(
+        { type: 'wheel', ...pos, dx: e.deltaX * scale, dy: e.deltaY * scale },
+        { coalesce: true, refresh: true },
+      );
     }, { passive: false });
 
     viewport.addEventListener('keydown', (e) => {
-      if (!state.control) return;
+      if (!controlEnabled()) return;
+      if (e.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        if (!state.imeHintShown) {
+          state.imeHintShown = true;
+          showToast('IME input detected: switch to English or use “Type” for Korean/CJK text');
+        }
+        return;
+      }
+      if (e.key === 'Unidentified' || e.key === 'Dead') return;
       e.preventDefault();
       e.stopPropagation();
-      sendKey({ action: 'down', key: e.key }).then(() => triggerInputRefresh());
+      const id = e.code || e.key;
+      const key = pressedKeys.get(id) ?? e.key;
+      pressedKeys.set(id, key);
+      enqueueInput({ type: 'key', action: 'down', key }, { refresh: true });
     });
 
     viewport.addEventListener('keyup', (e) => {
-      if (!state.control) return;
+      if (!controlEnabled()) return;
+      const id = e.code || e.key;
+      const key = pressedKeys.get(id);
+      if (key === undefined) return;
       e.preventDefault();
       e.stopPropagation();
-      sendKey({ action: 'up', key: e.key });
+      pressedKeys.delete(id);
+      if (key === 'Meta') {
+        // macOS browsers don't fire keyup for keys released while Cmd is held.
+        for (const [otherId, otherKey] of [...pressedKeys]) {
+          if (!MODIFIERS.has(otherKey)) {
+            pressedKeys.delete(otherId);
+            enqueueInput({ type: 'key', action: 'up', key: otherKey });
+          }
+        }
+      }
+      enqueueInput({ type: 'key', action: 'up', key }, { refresh: true });
     });
 
     attachBtn.addEventListener('click', async () => {
@@ -870,7 +1115,6 @@ container holding the app. Specify either width or maxWidth, and either height o
 
     askBtn.addEventListener('click', async () => {
       try {
-        await captureOnce(true);
         await app.sendMessage({
           role: 'user',
           content: [
@@ -885,6 +1129,8 @@ container holding the app. Specify either width or maxWidth, and either height o
         showToast(`Send failed: ${err?.message || err}`);
       }
     });
+
+    updateControlUI();
 
     try {
       await app.connect();
@@ -903,15 +1149,13 @@ container holding the app. Specify either width or maxWidth, and either height o
         if (canMessage) askBtn.classList.remove('hidden');
       }
 
-      if (monitorSelect.options.length <= 1) {
-        try {
-          const res = await app.callServerTool({ name: 'list_monitors', arguments: {} });
-          if (res?.structuredContent?.monitors) {
-            populateMonitors(res.structuredContent.monitors);
-          }
-        } catch {
-          // ignore if not ready
-        }
+      try {
+        const res = await app.callServerTool({ name: 'list_monitors', arguments: {} });
+        const sc = res?.structuredContent;
+        if (sc?.monitors && monitorSelect.options.length <= 1) populateMonitors(sc.monitors);
+        applyServerInfo(sc);
+      } catch {
+        // ignore if not ready
       }
 
       startLoop(true);
