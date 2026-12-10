@@ -31,6 +31,8 @@ Antigravity Remote is usually enough for day-to-day development, but there are t
   - Fast WebP encoding (`method=0`) and adaptive polling backoff when idle
   - `75 ms` post-input quick refresh for snappy interaction
 - **Zero Idle Traffic**: Immediately halts all polling and RPCs when the panel is closed, hidden, or switched to another tab.
+- **Text Entry & Special Keys**: `Type` sends text layout-independently (Korean/CJK supported); `Keys…` sends combinations like `Alt+Tab` that the host would intercept.
+- **Clipboard Sync**: `Ctrl/Cmd+V` pastes your local clipboard on the host; `Ctrl/Cmd+C` on the host (or **Clip ⇣**) copies back to your local clipboard.
 - **AI Chat Integration**: `Attach` the current frame to your next message or `Ask AI` directly from the toolbar.
 
 ---
@@ -47,7 +49,10 @@ Antigravity Remote is usually enough for day-to-day development, but there are t
    *(Windows: use `.venv\Scripts\python.exe` — see the [Installation Guide](docs/installation.md) for details.)*
 
 2. **Register the Antigravity plugin**
-   Place `plugin.json`, `mcp_config.json`, and `bin/screen-share-server` under `~/.gemini/config/plugins/screen-share/`. See [docs/installation.md](docs/installation.md) for OS-specific examples.
+   ```bash
+   .venv/bin/python scripts/install_plugin.py
+   ```
+   This writes `plugin.json`, `mcp_config.json`, and `bin/screen-share-server` under `~/.gemini/config/plugins/screen-share/`. See [docs/installation.md](docs/installation.md) for options and manual setup.
 
 3. **Launch**
    Open **Screen Share** from the side pane **`+` menu** or the left **sidebar** in Antigravity.
@@ -80,8 +85,8 @@ On macOS, TCC (Transparency, Consent, and Control) requires two permissions; oth
 
 ## Security Summary
 
-- **No Autonomous OS Control by AI**: `send_mouse`, `send_key`, and `capture_frame` use `visibility: ["app"]` so only the human user interacting with the UI can invoke them—never the LLM.
+- **No Autonomous OS Control by AI**: `send_input` and `capture_frame` use `visibility: ["app"]` so only the human user interacting with the UI can invoke them—never the LLM. `SCREEN_SHARE_READONLY=1` additionally disables input on the server.
 - **No Extra Ports / Isolated iframe**: Runs solely over `stdio` MCP; the UI ([app.html](app.html)) runs inside Antigravity's `default-src 'none'` CSP sandbox.
-- **Screen Privacy**: `capture_screenshot` (`visibility: ["model"]`) lets the AI inspect your screen when requested—avoid having passwords or secrets visible on screen when using it.
+- **Screen Privacy**: `capture_screenshot` (`visibility: ["model"]`) lets the AI inspect your screen when requested—avoid having passwords or secrets visible on screen when using it, or set `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1` to remove the tool.
 
 See [docs/security.md](docs/security.md) for the full security review.

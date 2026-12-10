@@ -31,6 +31,8 @@
   - WebP 압축 및 유휴 시 적응형 폴링 백오프
   - 입력 직후 `75 ms` 빠른 갱신으로 조작 반응성 확보
 - **미사용 시 통신 완전 중단**: 패널을 닫거나 다른 탭으로 이동하면 모든 폴링과 RPC 호출을 즉시 중단
+- **텍스트 입력 및 특수 키**: `Type`으로 키보드 배열과 상관없이 텍스트 입력(한글 지원), `Keys…`로 호스트가 가로채는 `Alt+Tab` 같은 조합 키 전송
+- **클립보드 양방향 동기화**: `Ctrl/Cmd+V`로 로컬 클립보드를 원격에 붙여넣고, 원격에서 `Ctrl/Cmd+C`(또는 **Clip ⇣**)로 복사한 내용을 로컬 클립보드로 가져옴
 - **AI 대화 연동**: `Attach`(다음 메시지에 현재 화면 첨부) 및 `Ask AI`(현재 화면 분석 요청) 지원
 
 ---
@@ -47,7 +49,10 @@
    *(Windows: `.venv\Scripts\python.exe` 사용 — 자세한 내용은 [설치 가이드](docs/ko/installation.md) 참고)*
 
 2. **Antigravity 플러그인 등록**
-   `~/.gemini/config/plugins/screen-share/` 아래에 `plugin.json`, `mcp_config.json`, `bin/screen-share-server`를 배치합니다. 상세 설정은 [설치 가이드](docs/ko/installation.md)를 확인하세요.
+   ```bash
+   .venv/bin/python scripts/install_plugin.py
+   ```
+   `~/.gemini/config/plugins/screen-share/` 아래에 `plugin.json`, `mcp_config.json`, `bin/screen-share-server`가 생성됩니다. 옵션과 수동 설정 방법은 [설치 가이드](docs/ko/installation.md)를 확인하세요.
 
 3. **실행**
    Antigravity 오른쪽 보조 패널의 **`+` 메뉴** 또는 왼쪽 **사이드바**에서 **Screen Share**를 선택합니다.
@@ -80,8 +85,8 @@ macOS에서는 TCC(Transparency, Consent, and Control) 보안 정책 때문에 �
 
 ## 보안 요약
 
-- **AI 모델의 OS 제어 차단**: `send_mouse`, `send_key`, `capture_frame` 툴은 `visibility: ["app"]`으로 제한되어 있어 **UI를 사용하는 사람만** 호출할 수 있으며, AI 에이전트가 임의로 마우스·키보드를 조작할 수 없습니다.
+- **AI 모델의 OS 제어 차단**: `send_input`, `capture_frame` 툴은 `visibility: ["app"]`으로 제한되어 있어 **UI를 사용하는 사람만** 호출할 수 있으며, AI 에이전트가 임의로 마우스·키보드를 조작할 수 없습니다. `SCREEN_SHARE_READONLY=1`을 설정하면 서버에서도 입력을 차단합니다.
 - **무외부 포트 / 격리된 iframe**: 별도 HTTP/WebSocket 서버를 열지 않고 `stdio` MCP 채널만 사용하며, UI([app.html](app.html))는 Antigravity의 `default-src 'none'` CSP 격리 환경에서 실행됩니다.
-- **화면 노출 주의**: `capture_screenshot` 툴(`visibility: ["model"]`)은 AI가 현재 화면을 읽을 수 있도록 허용하므로, 화면에 민감한 비밀번호나 토큰이 노출되지 않도록 주의하세요.
+- **화면 노출 주의**: `capture_screenshot` 툴(`visibility: ["model"]`)은 AI가 현재 화면을 읽을 수 있도록 허용하므로, 화면에 민감한 비밀번호나 토큰이 노출되지 않도록 주의하세요. `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`로 이 툴을 아예 제거할 수 있습니다.
 
 자세한 내용은 [보안 문서](docs/ko/security.md)를 참고하세요.

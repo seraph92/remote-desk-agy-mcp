@@ -43,6 +43,21 @@ uv pip install --python .venv\Scripts\python.exe -e .
 
 Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디렉터리를 자동으로 인식합니다.
 
+### 자동 설정 (권장)
+
+```bash
+.venv/bin/python scripts/install_plugin.py          # Windows: .venv\Scripts\python.exe scripts\install_plugin.py
+```
+
+현재 저장소 경로를 가리키는 `plugin.json`, `mcp_config.json`, (Linux/macOS) `bin/screen-share-server`를 생성합니다. 옵션:
+
+- `--readonly`: 서버에서 원격 입력 비활성화 (`SCREEN_SHARE_READONLY=1`)
+- `--no-model-capture`: AI에게 `capture_screenshot` 툴을 노출하지 않음 (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
+- `--no-clipboard`: 클립보드 동기화 비활성화 (`SCREEN_SHARE_DISABLE_CLIPBOARD=1`)
+- `--dry-run`: 파일을 쓰지 않고 내용만 출력, `--force`: 기존 파일 덮어쓰기
+
+아래 절은 같은 파일을 수동으로 만드는 방법입니다.
+
 ### 3.1 `plugin.json` 작성 (공통)
 `~/.gemini/config/plugins/screen-share/plugin.json` (Windows: `%USERPROFILE%\.gemini\config\plugins\screen-share\plugin.json`):
 ```json
