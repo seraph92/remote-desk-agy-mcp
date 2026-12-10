@@ -54,6 +54,7 @@ This writes `plugin.json`, `mcp_config.json`, and (Linux/macOS) `bin/screen-shar
 - `--readonly`: disable remote input on the server (`SCREEN_SHARE_READONLY=1`)
 - `--no-model-capture`: hide `capture_screenshot` from the AI (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
 - `--no-clipboard`: disable clipboard sync (`SCREEN_SHARE_DISABLE_CLIPBOARD=1`)
+- `--display DISPLAY` (Linux): X display the server falls back to when Antigravity starts it without `DISPLAY`. Defaults to the `DISPLAY` of the shell running the installer (e.g. `:10.0` in an xrdp session), or `:0` if unset
 - `--dry-run`: print the files without writing them; `--force`: overwrite existing files
 
 The sections below describe the same files for manual setup.
@@ -92,6 +93,8 @@ fi
 
 exec /path/to/remote-desk-agy-mcp/.venv/bin/python /path/to/remote-desk-agy-mcp/server.py "$@"
 ```
+
+Set the `DISPLAY` fallback to your X display (`echo $DISPLAY`; xrdp sessions often use `:10.0`).
 
 Make it executable:
 ```bash
