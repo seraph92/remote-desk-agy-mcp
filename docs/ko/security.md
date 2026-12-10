@@ -31,6 +31,9 @@
 | --- | --- |
 | `SCREEN_SHARE_READONLY=1` | `send_input`이 모든 입력을 거부하고, UI에는 **View only**로 표시됩니다. |
 | `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1` | `capture_screenshot` 툴을 등록하지 않아 AI가 화면 캡처를 요청할 수 없습니다. |
+| `SCREEN_SHARE_DISABLE_CLIPBOARD=1` | 클립보드 동기화를 끕니다. `get_clipboard`가 거부되고, 붙여넣기는 원격 클립보드를 설정하지 않고 한 글자씩 입력됩니다. |
+
+**클립보드 주의**: `get_clipboard`(앱 전용)는 뷰어가 원격 PC의 클립보드를 읽게 해 줍니다. 원격에서 복사한 비밀번호 등이 포함될 수 있습니다. 보기 전용 모드에서도 읽기는 허용되며(붙여넣기는 차단), 원격 클립보드가 PC 밖으로 나가면 안 되는 환경이라면 `SCREEN_SHARE_DISABLE_CLIPBOARD=1`을 설정하세요.
 
 ---
 

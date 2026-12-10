@@ -53,6 +53,7 @@ This writes `plugin.json`, `mcp_config.json`, and (Linux/macOS) `bin/screen-shar
 
 - `--readonly`: disable remote input on the server (`SCREEN_SHARE_READONLY=1`)
 - `--no-model-capture`: hide `capture_screenshot` from the AI (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
+- `--no-clipboard`: disable clipboard sync (`SCREEN_SHARE_DISABLE_CLIPBOARD=1`)
 - `--dry-run`: print the files without writing them; `--force`: overwrite existing files
 
 The sections below describe the same files for manual setup.

@@ -53,6 +53,7 @@ Antigravity는 사용자 홈의 `.gemini/config/plugins/<플러그인명>/` 디�
 
 - `--readonly`: 서버에서 원격 입력 비활성화 (`SCREEN_SHARE_READONLY=1`)
 - `--no-model-capture`: AI에게 `capture_screenshot` 툴을 노출하지 않음 (`SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`)
+- `--no-clipboard`: 클립보드 동기화 비활성화 (`SCREEN_SHARE_DISABLE_CLIPBOARD=1`)
 - `--dry-run`: 파일을 쓰지 않고 내용만 출력, `--force`: 기존 파일 덮어쓰기
 
 아래 절은 같은 파일을 수동으로 만드는 방법입니다.

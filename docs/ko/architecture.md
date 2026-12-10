@@ -57,7 +57,8 @@ flowchart LR
 | `open_screen_share` | `model`, `app` | 진입점 툴(`aux_pane` 및 `global`, 제목 `"Screen Share"`). 빈 인자 `{}` 호출을 지원하며 모니터 목록과 초기 설정을 반환합니다. |
 | `list_monitors` | `app` 전용 | 사용 가능한 디스플레이 정보(`id`, `label`, `left`, `top`, `width`, `height`, `isPrimary`)를 반환합니다. |
 | `capture_frame` | `app` 전용 | 대상 모니터를 캡처해 `last_hash`와 `blake2b` 해시를 비교하고, 변경이 없으면 `unchanged: true`를, 변경되었으면 WebP(`data:image/webp;base64,...`)를 반환합니다. |
-| `send_input` | `app` 전용 | 입력 이벤트 묶음(`mouse`, `wheel`, `key`, `text`, `release_all`)을 순서대로 적용합니다. 포인터 좌표는 선택된 모니터 기준 `[0, 1]`로 정규화된 값입니다. `SCREEN_SHARE_READONLY=1`이면 비활성화됩니다. |
+| `send_input` | `app` 전용 | 입력 이벤트 묶음(`mouse`, `wheel`, `key`, `text`, `paste`, `clipboard_set`, `release_all`)을 순서대로 적용합니다. 포인터 좌표는 선택된 모니터 기준 `[0, 1]`로 정규화된 값입니다. `SCREEN_SHARE_READONLY=1`이면 비활성화됩니다. |
+| `get_clipboard` | `app` 전용 | 원격 PC의 클립보드를 텍스트로 반환합니다(원격 → 뷰어 동기화). `SCREEN_SHARE_DISABLE_CLIPBOARD=1`이면 비활성화됩니다. |
 | `capture_screenshot` | `model` 전용 | AI 어시스턴트가 화면을 직접 확인할 수 있도록 JPEG `ImageContent`를 반환합니다. |
 
 ---
@@ -103,7 +104,18 @@ Screen Share를 사용하지 않을 때 불필요한 네트워크/RPC 통신이 
 
 ---
 
-## 7. 단일 HTML 번들링 및 플러그인 패키징
+## 7. 클립보드 동기화
+
+- `clipboard.py`가 원격 PC의 텍스트 클립보드를 읽고 씁니다.
+  - **Linux (X11)**: python-xlib. 별도 X 연결을 가진 백그라운드 스레드가 `CLIPBOARD`를 소유하고 `SelectionRequest`(`TARGETS`, `UTF8_STRING`, `STRING`, `TEXT`, `text/plain;charset=utf-8`)에 응답합니다. 읽을 때는 `ConvertSelection`을 사용하며, 대용량 전송을 위한 ICCCM `INCR` 프로토콜도 지원합니다.
+  - **Windows**: Win32 `OpenClipboard` / `GetClipboardData` / `SetClipboardData`와 `CF_UNICODETEXT` (줄바꿈은 `\r\n`과 상호 변환)
+  - **macOS**: UTF-8 로캘로 실행하는 `pbcopy` / `pbpaste`
+- **뷰어 → 원격**: UI는 붙여넣기 단축키를 원격으로 보내지 않고 브라우저의 `paste` 이벤트로 텍스트를 받아 `paste` 이벤트 `{text, key}`를 보냅니다. 서버는 원격 클립보드를 설정한 뒤, 그 단축키가 원격 PC의 붙여넣기 키이면 `key`를 누릅니다(수정 키는 이미 눌린 상태). 그렇지 않거나 클립보드 설정에 실패하면 텍스트를 한 글자씩 입력합니다. 300 ms 안에 `paste` 이벤트가 오지 않으면 단축키를 그대로 전달합니다.
+- **원격 → 뷰어**: 복사/잘라내기 단축키를 원격으로 보낸 뒤, UI는 입력 큐가 비기를 기다렸다가 `get_clipboard`를 150/350/700 ms 간격으로 확인합니다. 받은 텍스트는 `navigator.clipboard.writeText`로, 안 되면 `copy` 이벤트 방식으로 로컬에 씁니다. 브라우저가 둘 다 막으면 배너를 띄우고, 사용자가 버튼을 클릭할 때 다시 복사를 시도합니다.
+
+---
+
+## 8. 단일 HTML 번들링 및 플러그인 패키징
 
 - **단일 HTML 번들링 (`build_html.py`)**: Antigravity의 기본 CSP(`default-src 'none'`)는 외부 스크립트를 차단합니다. `build_html.py`는 `vendor/ext-apps.js`(`@modelcontextprotocol/ext-apps@2.0.4`) 끝부분의 `export{...}` 구문을 `window.__McpExtApps` 전역 할당으로 치환한 뒤 `ui/index.html` 내부에 인라인하여 `app.html`을 생성합니다.
 - **플러그인 디렉터리 (`~/.gemini/config/plugins/screen-share/`)**:

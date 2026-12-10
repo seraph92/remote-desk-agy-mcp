@@ -57,7 +57,8 @@ flowchart LR
 | `open_screen_share` | `model`, `app` | Entrypoint tool (`aux_pane` & `global`, title `"Screen Share"`). Accepts empty `{}` arguments; returns available monitors and initial config. |
 | `list_monitors` | `app` only | Returns display geometry (`id`, `label`, `left`, `top`, `width`, `height`, `isPrimary`). |
 | `capture_frame` | `app` only | Captures the target monitor, checks `blake2b` hash against `last_hash`, and returns either `unchanged: true` or a WebP `data:image/webp;base64,...` payload. |
-| `send_input` | `app` only | Applies an ordered batch of input events (`mouse`, `wheel`, `key`, `text`, `release_all`). Pointer coordinates are normalized to `[0, 1]` of the selected monitor. Disabled when `SCREEN_SHARE_READONLY=1`. |
+| `send_input` | `app` only | Applies an ordered batch of input events (`mouse`, `wheel`, `key`, `text`, `paste`, `clipboard_set`, `release_all`). Pointer coordinates are normalized to `[0, 1]` of the selected monitor. Disabled when `SCREEN_SHARE_READONLY=1`. |
+| `get_clipboard` | `app` only | Returns the host clipboard as plain text (host → viewer sync). Disabled when `SCREEN_SHARE_DISABLE_CLIPBOARD=1`. |
 | `capture_screenshot` | `model` only | Returns `ImageContent` (JPEG) so the AI assistant can directly inspect the screen when requested. Not registered when `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1`. |
 
 ---
@@ -101,7 +102,18 @@ flowchart LR
 
 ---
 
-## 7. Single-File Bundling & Plugin Packaging
+## 7. Clipboard Sync
+
+- `clipboard.py` reads and writes plain text on the host:
+  - **Linux (X11)**: python-xlib. A background thread with its own X connection owns `CLIPBOARD` and answers `SelectionRequest` events (`TARGETS`, `UTF8_STRING`, `STRING`, `TEXT`, `text/plain;charset=utf-8`). Reads use `ConvertSelection`, including the ICCCM `INCR` protocol for large transfers.
+  - **Windows**: Win32 `OpenClipboard` / `GetClipboardData` / `SetClipboardData` with `CF_UNICODETEXT` (line endings converted to and from `\r\n`).
+  - **macOS**: `pbcopy` / `pbpaste` with a UTF-8 locale.
+- **Viewer → host**: the UI keeps the paste shortcut from being forwarded, reads the browser `paste` event, and sends a `paste` event `{text, key}`. The server sets the host clipboard and presses `key` (its modifiers are already held) when the shortcut is the host's native paste. Otherwise, or if setting the clipboard fails, it types the text. If no `paste` event arrives within 300 ms, the shortcut is forwarded unchanged.
+- **Host → viewer**: after a forwarded copy/cut shortcut, the UI waits for the input queue to drain, polls `get_clipboard` (150/350/700 ms), and writes the text with `navigator.clipboard.writeText` or a `copy`-event fallback. If the browser blocks both, it shows a banner whose button performs the copy with a fresh user gesture.
+
+---
+
+## 8. Single-File Bundling & Plugin Packaging
 
 - **Single-File HTML (`build_html.py`)**: Antigravity's default CSP (`default-src 'none'`) blocks external scripts. `build_html.py` patches the trailing `export{...}` block of `vendor/ext-apps.js` (`@modelcontextprotocol/ext-apps@2.0.4`) into `window.__McpExtApps` and inlines it inside `ui/index.html` to produce `app.html`.
 - **Plugin Directory (`~/.gemini/config/plugins/screen-share/`)**:

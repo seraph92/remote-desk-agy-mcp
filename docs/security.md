@@ -31,6 +31,9 @@ Tool visibility is enforced by the host. As an additional layer that does not de
 | --- | --- |
 | `SCREEN_SHARE_READONLY=1` | `send_input` rejects all events; the UI shows **View only**. |
 | `SCREEN_SHARE_DISABLE_MODEL_CAPTURE=1` | `capture_screenshot` is not registered, so the AI cannot request screenshots. |
+| `SCREEN_SHARE_DISABLE_CLIPBOARD=1` | Clipboard sync is off: `get_clipboard` is refused and pastes are typed instead of setting the host clipboard. |
+
+**Clipboard note**: `get_clipboard` (app-only) lets the viewer read the host clipboard, which may contain secrets copied on the host. It is allowed in read-only mode (viewing); pasting is blocked there. Use `SCREEN_SHARE_DISABLE_CLIPBOARD=1` if the host clipboard must not leave the machine.
 
 ---
 

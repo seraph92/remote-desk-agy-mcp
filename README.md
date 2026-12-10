@@ -32,6 +32,7 @@ Antigravity Remote is usually enough for day-to-day development, but there are t
   - `75 ms` post-input quick refresh for snappy interaction
 - **Zero Idle Traffic**: Immediately halts all polling and RPCs when the panel is closed, hidden, or switched to another tab.
 - **Text Entry & Special Keys**: `Type` sends text layout-independently (Korean/CJK supported); `Keys…` sends combinations like `Alt+Tab` that the host would intercept.
+- **Clipboard Sync**: `Ctrl/Cmd+V` pastes your local clipboard on the host; `Ctrl/Cmd+C` on the host (or **Clip ⇣**) copies back to your local clipboard.
 - **AI Chat Integration**: `Attach` the current frame to your next message or `Ask AI` directly from the toolbar.
 
 ---
