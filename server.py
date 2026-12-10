@@ -23,6 +23,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
 from PIL import Image
 
+import clipboard
+
 ROOT = Path(__file__).resolve().parent
 
 APP_URI = "ui://screen-share/app.html"
@@ -30,6 +32,7 @@ LATEST_FRAME_URI = "screen://screen-share/latest.jpg"
 
 MAX_EVENTS_PER_CALL = 256
 MAX_TEXT_LENGTH = 4000
+MAX_PASTE_TYPED = 20000  # longest paste typed character-by-character as a fallback
 LATEST_FRAME_MAX_WIDTH = 1920
 MONITOR_CACHE_TTL = 3.0
 SCT_MAX_AGE = 10.0
@@ -42,6 +45,8 @@ def _env_flag(name: str) -> bool:
 # Defense in depth on top of host-enforced tool visibility.
 READ_ONLY = _env_flag("SCREEN_SHARE_READONLY")
 DISABLE_MODEL_CAPTURE = _env_flag("SCREEN_SHARE_DISABLE_MODEL_CAPTURE")
+DISABLE_CLIPBOARD = _env_flag("SCREEN_SHARE_DISABLE_CLIPBOARD")
+HOST_PLATFORM = "linux" if sys.platform.startswith("linux") else sys.platform
 
 
 def _read_version() -> str:
@@ -804,6 +809,30 @@ def _type_text(text: str) -> None:
             b.key_event(spec, True, frozenset(restored))
 
 
+def _paste(text: str, key: Any = None) -> str:
+    """Paste viewer text on the host.
+
+    The host clipboard is set to the text first. If the viewer pressed the
+    host's native paste shortcut, that key is then pressed (its modifiers are
+    already held) so the focused app pastes natively; otherwise, or if the
+    clipboard is unavailable, the text is typed. Returns the mode used.
+    """
+    synced = False
+    if not DISABLE_CLIPBOARD:
+        try:
+            clipboard.set_text(text)
+            synced = True
+        except Exception as exc:
+            print(f"screen-share: clipboard sync failed, typing instead: {exc}", file=sys.stderr)
+    if synced and key:
+        _key(str(key), "press")
+        return "clipboard"
+    if len(text) > MAX_PASTE_TYPED:
+        raise ValueError(f"Text too long to type ({len(text)} > {MAX_PASTE_TYPED} characters)")
+    _type_text(text)
+    return "typed"
+
+
 def _release_all() -> list[str]:
     """Release every key and button we believe is held (stuck-key recovery)."""
     released: list[str] = []
@@ -1010,6 +1039,16 @@ def _downscale(img: Image.Image, max_width: int) -> Image.Image:
     return img.resize((max_width, new_h), Image.Resampling.BILINEAR)
 
 
+def _server_info() -> dict[str, Any]:
+    return {
+        "readOnly": READ_ONLY,
+        "clipboard": not DISABLE_CLIPBOARD,
+        "hostPlatform": HOST_PLATFORM,
+        "serverVersion": __version__,
+        "warning": _platform_warning(),
+    }
+
+
 def _error(text: str, **structured: Any) -> CallToolResult:
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
@@ -1097,8 +1136,7 @@ def open_screen_share(
                 "maxWidth": max(320, min(3840, int(max_width))),
                 "readOnly": READ_ONLY,
             },
-            "serverVersion": __version__,
-            "warning": warning,
+            **_server_info(),
         },
     )
 
@@ -1119,9 +1157,7 @@ def list_monitors() -> CallToolResult:
         content=[TextContent(type="text", text=f"{len(monitors)} monitor entries")],
         structuredContent={
             "monitors": monitors,
-            "readOnly": READ_ONLY,
-            "serverVersion": __version__,
-            "warning": _platform_warning(),
+            **_server_info(),
         },
     )
 
@@ -1196,6 +1232,12 @@ def _apply_event(ev: dict[str, Any], mon: dict[str, Any]) -> str | None:
         if len(text) > MAX_TEXT_LENGTH:
             raise ValueError(f"Text too long ({len(text)} > {MAX_TEXT_LENGTH} characters)")
         _type_text(text)
+    elif kind == "paste":
+        _paste(str(ev.get("text", "")), ev.get("key"))
+    elif kind == "clipboard_set":
+        if DISABLE_CLIPBOARD:
+            raise ValueError("Clipboard sync is disabled (SCREEN_SHARE_DISABLE_CLIPBOARD is set)")
+        clipboard.set_text(str(ev.get("text", "")))
     elif kind == "release_all":
         _release_all()
     else:
@@ -1208,7 +1250,7 @@ def _apply_event(ev: dict[str, Any], mon: dict[str, Any]) -> str | None:
     title="Send Input Events",
     description=(
         "Inject an ordered batch of input events. Mouse/wheel coordinates are normalized "
-        "to [0, 1] of the selected monitor. Event types: mouse, wheel, key, text, release_all."
+        "to [0, 1] of the selected monitor. Event types: mouse, wheel, key, text, paste, clipboard_set, release_all."
     ),
     meta=APP_ONLY_META,
 )
@@ -1239,6 +1281,29 @@ def send_input(events: list[dict[str, Any]], monitor: int = 1) -> CallToolResult
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structuredContent={"ok": True, "applied": applied, "unmapped": unmapped},
+    )
+
+
+@mcp.tool(
+    name="get_clipboard",
+    title="Get Clipboard",
+    description="Read the host clipboard as plain text (for copying from the remote screen to the viewer).",
+    meta=APP_ONLY_META,
+)
+def get_clipboard() -> CallToolResult:
+    """Return the host clipboard text to the app."""
+    if DISABLE_CLIPBOARD:
+        return _error("Clipboard sync is disabled (SCREEN_SHARE_DISABLE_CLIPBOARD is set).", disabled=True)
+    try:
+        text = clipboard.get_text()
+    except Exception as exc:
+        return _error(f"Reading the clipboard failed: {_with_hint(exc)}")
+    truncated = len(text) > clipboard.MAX_CLIPBOARD_CHARS
+    if truncated:
+        text = text[: clipboard.MAX_CLIPBOARD_CHARS]
+    return CallToolResult(
+        content=[TextContent(type="text", text=f"clipboard: {len(text)} character(s)")],
+        structuredContent={"text": text, "truncated": truncated},
     )
 
 

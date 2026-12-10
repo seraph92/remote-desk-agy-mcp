@@ -4,7 +4,7 @@ Writes plugin.json, mcp_config.json and (on Linux/macOS) bin/screen-share-server
 under ~/.gemini/config/plugins/screen-share/, pointing at this repository and
 its .venv interpreter.
 
-    python scripts/install_plugin.py [--readonly] [--no-model-capture] [--dry-run] [--force]
+    python scripts/install_plugin.py [--readonly] [--no-model-capture] [--no-clipboard] [--dry-run] [--force]
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ def env_vars(args: argparse.Namespace) -> dict[str, str]:
         env["SCREEN_SHARE_READONLY"] = "1"
     if args.no_model_capture:
         env["SCREEN_SHARE_DISABLE_MODEL_CAPTURE"] = "1"
+    if args.no_clipboard:
+        env["SCREEN_SHARE_DISABLE_CLIPBOARD"] = "1"
     return env
 
 
@@ -76,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--readonly", action="store_true", help="disable remote mouse/keyboard input")
     parser.add_argument("--no-model-capture", action="store_true", help="do not expose capture_screenshot to the AI")
+    parser.add_argument("--no-clipboard", action="store_true", help="disable clipboard sync with the host")
     parser.add_argument("--dry-run", action="store_true", help="print the files instead of writing them")
     parser.add_argument("--force", action="store_true", help="overwrite existing files")
     args = parser.parse_args(argv)

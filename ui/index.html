@@ -248,6 +248,16 @@
       font-size: 11.5px;
       flex-shrink: 0;
     }
+
+    .clip-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .clip-banner span {
+      flex: 1;
+    }
   </style>
 </head>
 <body>
@@ -287,6 +297,7 @@
 
         <button id="fitBtn" type="button" title="Toggle Fit / 1:1">Fit</button>
         <button id="typeBtn" type="button" title="Type or paste text (supports Korean and other non-ASCII input)">Type</button>
+        <button id="clipBtn" type="button" class="hidden" title="Copy the remote clipboard to your local clipboard">Clip ⇣</button>
 
         <select id="keysSelect" title="Send special key combination">
           <option value="" selected>Keys…</option>
@@ -315,6 +326,12 @@
     </div>
 
     <div id="warningBanner" class="warning-banner hidden"></div>
+
+    <div id="clipBanner" class="warning-banner clip-banner hidden">
+      <span id="clipBannerText"></span>
+      <button id="clipCopyBtn" type="button" class="primary">Copy to local clipboard</button>
+      <button id="clipDismissBtn" type="button">Dismiss</button>
+    </div>
 
     <div id="errorBanner" class="error-banner hidden">
       <span id="errorText"></span>
@@ -350,6 +367,11 @@
     const presetSelect = $('presetSelect');
     const fitBtn = $('fitBtn');
     const typeBtn = $('typeBtn');
+    const clipBtn = $('clipBtn');
+    const clipBanner = $('clipBanner');
+    const clipBannerText = $('clipBannerText');
+    const clipCopyBtn = $('clipCopyBtn');
+    const clipDismissBtn = $('clipDismissBtn');
     const keysSelect = $('keysSelect');
     const typeBar = $('typeBar');
     const typeInput = $('typeInput');
@@ -371,7 +393,11 @@
     const MAX_BATCH = 64;
     const MAX_QUEUE = 512;
     const MOVE_THROTTLE_MS = 33;
-    const MAX_PASTE = 20000;
+    // The viewer's own paste/copy modifier: Cmd on macOS, Ctrl elsewhere.
+    const VIEWER_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    const PASTE_EVENT_TIMEOUT_MS = 300;
+    const MAX_PASTE = 20000; // longest text typed character by character
+    const MAX_CLIPBOARD = 200000;
 
     const state = {
       live: true,
@@ -393,7 +419,12 @@
       origHeight: 0,
       lastMoveSentAt: 0,
       imeHintShown: false,
-      lastInputErrorAt: 0,
+      lastInputErrorAt: -Infinity,
+      clipboard: false,
+      hostPlatform: '',
+      pendingPaste: null,
+      lastRemoteClip: null,
+      pendingLocalCopy: null,
     };
 
     function isViewActive() {
@@ -484,6 +515,11 @@
     function applyServerInfo(sc) {
       if (!sc) return;
       if ('warning' in sc) setWarning(sc.warning);
+      if (typeof sc.clipboard === 'boolean') {
+        state.clipboard = sc.clipboard;
+        clipBtn.classList.toggle('hidden', !sc.clipboard);
+      }
+      if (typeof sc.hostPlatform === 'string') state.hostPlatform = sc.hostPlatform;
       const readOnly = sc.readOnly ?? sc.config?.readOnly;
       if (typeof readOnly === 'boolean') {
         state.readOnly = readOnly;
@@ -632,11 +668,11 @@
     let inputPumping = false;
     let inputNeedsRefresh = false;
 
-    function reportInputError(msg) {
+    function reportInputError(msg, prefix = 'Input failed') {
       const now = performance.now();
       if (now - state.lastInputErrorAt < 3000) return;
       state.lastInputErrorAt = now;
-      showToast(`Input failed: ${msg || 'unknown error'}`);
+      showToast(`${prefix}: ${msg || 'unknown error'}`);
     }
 
     function enqueueInput(ev, { coalesce = false, refresh = false } = {}) {
@@ -964,31 +1000,80 @@
         // Let the browser fire a 'paste' event carrying the LOCAL clipboard;
         // the key itself is not forwarded (see the paste handler below).
         e.stopPropagation();
+        const trigger = { key: e.key, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey };
+        state.pendingPaste = trigger;
+        // If the browser fires no paste event (blocked, or nothing to paste),
+        // forward the shortcut so the host pastes its own clipboard.
+        setTimeout(() => {
+          if (state.pendingPaste !== trigger) return;
+          state.pendingPaste = null;
+          enqueueInput({ type: 'key', action: 'press', key: trigger.key }, { refresh: true });
+        }, PASTE_EVENT_TIMEOUT_MS);
         return;
       }
       e.preventDefault();
       e.stopPropagation();
       const id = e.code || e.key;
+      const isRepeat = pressedKeys.has(id);
       const key = pressedKeys.get(id) ?? e.key;
       pressedKeys.set(id, key);
       enqueueInput({ type: 'key', action: 'down', key }, { refresh: true });
+      if (!isRepeat && state.clipboard && isCopyShortcut(e)) scheduleRemoteCopy();
     });
+
+    function viewerShortcutModifier(e) {
+      return VIEWER_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    }
 
     function isLocalPasteShortcut(e) {
       const isV = e.code === 'KeyV' || e.key === 'v' || e.key === 'V';
-      if (isV && (e.ctrlKey || e.metaKey) && !e.altKey) return true;
+      if (isV && viewerShortcutModifier(e) && !e.altKey) return true;
       return e.key === 'Insert' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
     }
 
-    // Ctrl/Cmd+V (or Shift+Insert) pastes the local clipboard by typing its
-    // text on the host. The host's own clipboard is reachable via Keys… menu.
+    function isCopyShortcut(e) {
+      const isCX = e.code === 'KeyC' || e.code === 'KeyX' || ['c', 'C', 'x', 'X'].includes(e.key);
+      if (isCX && viewerShortcutModifier(e) && !e.altKey) return true;
+      return e.key === 'Insert' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+    }
+
+    // Whether the shortcut the user pressed is the host's own paste shortcut,
+    // so it can be replayed on the host after syncing the clipboard.
+    function isNativePaste(trigger) {
+      if (!trigger) return false;
+      if (state.hostPlatform === 'darwin') return trigger.meta && !trigger.ctrl;
+      if (trigger.key === 'Insert') return trigger.shift;
+      return trigger.ctrl && !trigger.meta;
+    }
+
+    // Local → remote. Ctrl/Cmd+V (or Shift+Insert) sets the host clipboard to
+    // the local clipboard text and replays the paste shortcut on the host. If
+    // the shortcut is not native to the host (e.g. Cmd+V from a Mac viewer to
+    // a Windows host) or clipboard sync is unavailable, the text is typed.
     viewport.addEventListener('paste', (e) => {
       if (!controlEnabled()) return;
       e.preventDefault();
       e.stopPropagation();
+      const trigger = state.pendingPaste;
+      state.pendingPaste = null;
       const text = e.clipboardData?.getData('text/plain') || '';
       if (!text) {
         showToast('Local clipboard has no text');
+        return;
+      }
+      if (state.clipboard) {
+        if (text.length > MAX_CLIPBOARD) {
+          showToast(`Clipboard too large (${text.length} chars, max ${MAX_CLIPBOARD})`);
+          return;
+        }
+        const native = isNativePaste(trigger);
+        if (!native && text.length > MAX_PASTE) {
+          showToast(`Too long to type (${text.length} chars, max ${MAX_PASTE}); use the host's paste shortcut`);
+          return;
+        }
+        enqueueInput({ type: 'paste', text, key: native ? trigger.key : null }, { refresh: true });
+        state.lastRemoteClip = text;
+        showToast(native ? 'Pasted via remote clipboard' : `Typing ${text.length} character(s)…`);
         return;
       }
       if (text.length > MAX_PASTE) {
@@ -998,6 +1083,117 @@
       sendText(text);
       showToast(`Pasting ${text.length} character(s) from local clipboard…`);
     });
+
+    // Remote → local.
+    async function writeLocalClipboard(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Clipboard API blocked (e.g. iframe permissions); try the legacy path.
+      }
+      const onCopy = (e) => {
+        e.clipboardData.setData('text/plain', text);
+        e.preventDefault();
+      };
+      document.addEventListener('copy', onCopy, true);
+      let ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      } finally {
+        document.removeEventListener('copy', onCopy, true);
+      }
+      return ok;
+    }
+
+    async function fetchRemoteClipboard() {
+      const res = await app.callServerTool({ name: 'get_clipboard', arguments: {} });
+      if (res?.isError) throw new Error(res.content?.[0]?.text || 'Reading remote clipboard failed');
+      return res?.structuredContent?.text ?? '';
+    }
+
+    function showClipBanner(text) {
+      state.pendingLocalCopy = text;
+      clipBannerText.textContent = `Remote clipboard ready (${text.length} chars).`;
+      clipBanner.classList.remove('hidden');
+    }
+
+    function hideClipBanner() {
+      state.pendingLocalCopy = null;
+      clipBanner.classList.add('hidden');
+    }
+
+    async function copyRemoteToLocal(text, { quiet = false } = {}) {
+      state.lastRemoteClip = text;
+      if (!text) {
+        if (!quiet) showToast('Remote clipboard has no text');
+        return;
+      }
+      if (await writeLocalClipboard(text)) {
+        hideClipBanner();
+        showToast(`Copied ${text.length} character(s) from remote`);
+      } else {
+        // The browser needs a fresh click to write the clipboard.
+        showClipBanner(text);
+      }
+    }
+
+    function waitForInputIdle(timeoutMs = 2000) {
+      const started = performance.now();
+      return new Promise((resolve) => {
+        const check = () => {
+          if ((!inputPumping && !inputQueue.length) || performance.now() - started > timeoutMs) resolve();
+          else setTimeout(check, 30);
+        };
+        check();
+      });
+    }
+
+    let remoteCopySeq = 0;
+    // After a copy/cut shortcut is forwarded, wait for the host app to update
+    // its clipboard, then mirror it locally. Retries while it is unchanged.
+    async function scheduleRemoteCopy() {
+      const seq = ++remoteCopySeq;
+      await waitForInputIdle();
+      let text = null;
+      for (const delay of [150, 350, 700]) {
+        await new Promise((r) => setTimeout(r, delay));
+        if (seq !== remoteCopySeq) return;
+        try {
+          text = await fetchRemoteClipboard();
+        } catch (err) {
+          reportInputError(err?.message || String(err), 'Clipboard sync failed');
+          return;
+        }
+        if (text !== state.lastRemoteClip) break;
+      }
+      if (seq !== remoteCopySeq || text === null) return;
+      // Mirror even if unchanged: the local clipboard may hold something else.
+      await copyRemoteToLocal(text, { quiet: true });
+    }
+
+    clipBtn.addEventListener('click', async () => {
+      try {
+        await copyRemoteToLocal(await fetchRemoteClipboard());
+      } catch (err) {
+        showToast(err?.message || String(err));
+      }
+    });
+
+    clipCopyBtn.addEventListener('click', async () => {
+      const text = state.pendingLocalCopy;
+      if (text == null) return;
+      if (await writeLocalClipboard(text)) {
+        hideClipBanner();
+        showToast(`Copied ${text.length} character(s) from remote`);
+      } else {
+        showToast('The browser blocked clipboard access');
+      }
+    });
+
+    clipDismissBtn.addEventListener('click', hideClipBanner);
 
     viewport.addEventListener('keyup', (e) => {
       if (!controlEnabled()) return;
